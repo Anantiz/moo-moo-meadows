@@ -1,14 +1,15 @@
 ## Acronyms
 
-CoW:Coincidence of Wants
-DAO:Decentralized Autonomous Organization
-MEV:Maximal Extractable Value (a bot strategy to benefit from arbitrage/baits)
-EOA:externally owned account
+CoW: Coincidence of Wants
+DAO: Decentralized Autonomous Organization
+MEV: Maximal Extractable Value (a bot strategy to benefit from arbitrage/baits)
+EOA: externally owned account
 UTXO: unspent transaction output (BTC specific)
 IOU: I owe you (legal claim)
 AMM: Automated market maker (the thing that makes Liquidity-pool instead of Order books)
 LVR: Loss vs Rebalancing (It's taking advantage of a liquidity-pool through arbitrage)
 PGA: Priority Gas Auction
+TVL: Total value locked
 
 (Guys wtf with this shit tones of acronyms btw, feels like I'm doing government forms)
 
@@ -84,4 +85,7 @@ Batched trades
 
 ## MEV-boost & Flashbot
 
-mev-geth, mev-relay; "transaction bundles" (Flashbots specific ; != batch)
+mev-geth, mev-relay; "transaction bundles" (Flashbots specific ; != batch). But that was the old Proof-of-work thingy with miners
+mev-boost is the proof-of-stake version
+
+mev-share; SUAVE (to protect from major token-holder that risk centralizing the system)
