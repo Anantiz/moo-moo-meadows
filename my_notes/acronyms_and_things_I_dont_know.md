@@ -4,10 +4,13 @@ CoW:Coincidence of Wants
 DAO:Decentralized Autonomous Organization
 MEV:Maximal Extractable Value (a bot strategy to benefit from arbitrage/baits)
 EOA:externally owned account
-UTXO: unspent transaction output
+UTXO: unspent transaction output (BTC specific)
 IOU: I owe you (legal claim)
 AMM: Automated market maker (the thing that makes Liquidity-pool instead of Order books)
-LVR: Loss vs Rebalancing (It's taking advantage of a liquidity-pool to extract fees with arbitrage or something)
+LVR: Loss vs Rebalancing (It's taking advantage of a liquidity-pool through arbitrage)
+PGA: Priority Gas Auction
+
+(Guys wtf with this shit tones of acronyms btw, feels like I'm doing government forms)
 
 multisig:multi-signature
 
@@ -16,6 +19,14 @@ multisig:multi-signature
 cross-chain swaps
 
 "when should you be a stall (provide liquidity), a broker (use an aggregator), or a smart broker (use an intent-based system)?"
+
+Auction MEV, arbitrage on marketplaces (real issue) vs Base MEV, validators ask too much of a fee (already solved)
+
+Lending Market Liquidation arbitrage
+
+Beaver Build & Titan Builder control over 80% of blocks creation
+
+Impermanent loss, liquidity provider might lose from arbitrage when keeping ratios of tokens, their goal is to collect more from liquidity gained fees than from the arbitrage loss
 
 
 ## Understanding
@@ -31,6 +42,8 @@ On-chain: An actual on-chain operation, the token gets a new 'pointer' -> Decent
 
 
 ### CoW:
+
+*ultra simplified*
 
 CoWSwap is an interface for *CoW protocol*
 
@@ -67,3 +80,8 @@ Batched trades
 - **Relationship to CoW:** Largest aggregator; architectural competitor with its own intent layer (Fusion) and resolver network
 - **What the Solver team needs from it:** Benchmark for competition quality; comparison of settlement models (batch uniform price vs. per-order resolver competition)
 - **The job-role angle:** "Is our competition fair?" requires knowing what the closest competitor's model looks like
+
+
+## MEV-boost & Flashbot
+
+mev-geth, mev-relay; "transaction bundles" (Flashbots specific ; != batch)

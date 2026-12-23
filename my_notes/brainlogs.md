@@ -29,7 +29,17 @@ Well: https://cow.fi/learn/, that might be handy lol. To MMA class now, I'll che
 ### 22:00
 Back from MMA, sparring was tough today, Will watch a few videos about MEV before sleep, seems like it's the main Topic.
 
-## Wednsday 23 Dec
+## Wednesday 23 Dec
 
 ### 4:20
 Unsurprisingly, can't sleep anymore now that I've started this.
+
+### 5:20
+We really ain't sleeping now fck it lol, coffee
+The whole MEV things seems quite funny to game
+Front-runing works because on some blockchains you can pay higher fees to have your transaction happen first
+
+Btw, job posted on Dec 18, that's 5 days ago, we can reasonably expect to still be up until Jan 4th because of year-ends context, that would give me over a week to develop something. To not risk getting front-runned :) I'll get something done by the 28th already and send the application, and still work on it until the 4th or so, waiting until 28th is greedy tho maybe ?
+
+### 7:00
+Gonna try to sleep again, knowledge ingested
