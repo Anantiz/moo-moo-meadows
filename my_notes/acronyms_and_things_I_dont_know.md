@@ -10,6 +10,7 @@ AMM: Automated market maker (the thing that makes Liquidity-pool instead of Orde
 LVR: Loss vs Rebalancing (It's taking advantage of a liquidity-pool through arbitrage)
 PGA: Priority Gas Auction
 TVL: Total value locked
+ECDSA: Elliptic Curve Digital Signature Algorithm
 
 (Guys wtf with this shit tones of acronyms btw, feels like I'm doing government forms)
 
