@@ -1,0 +1,14 @@
+# gov task-number allocator. Deploy: see README.md next to this file.
+name = "gov-allocator"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+workers_dev = true
+
+# One Durable Object per namespace (one per repo). SQLite-backed, which the free plan allows.
+[[durable_objects.bindings]]
+name = "COUNTER"
+class_name = "Counter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Counter"]

@@ -1,0 +1,39 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash $CLAUDE_PROJECT_DIR/governance/bin/hook-session-start.sh"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 $CLAUDE_PROJECT_DIR/governance/bin/hook-write-guard.py"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash $CLAUDE_PROJECT_DIR/governance/bin/hook-stop.sh"
+          },
+          {
+            "type": "command",
+            "command": "GOV_ROOT=$CLAUDE_PROJECT_DIR python3 $CLAUDE_PROJECT_DIR/.claude/scripts/draft-commit-message.py"
+          }
+        ]
+      }
+    ]
+  }
+}
