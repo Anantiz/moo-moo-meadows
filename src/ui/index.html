@@ -33,28 +33,43 @@
   <div id="stage">
     <canvas id="map" aria-label="Map of the CoW Protocol"></canvas>
     <div id="levers" hidden></div>
+    <button id="away" hidden></button>
     <div id="notice" role="status" hidden></div>
   </div>
   <aside id="inside" hidden></aside>
-  <section id="board" aria-label="Intents" hidden></section>
 </main>
+<section id="board" aria-label="Intents" hidden></section>
 <footer>
-  <div id="caption" aria-live="polite"></div>
-  <div id="transport">
-    <span class="pair" role="group" aria-label="What one move is">
-      <button data-pace="step" title="One move is one major step (M switches, Shift+arrow borrows the other)">Steps</button><button data-pace="message" title="One move is one single message (M switches, Shift+arrow borrows the other)">Messages</button>
-    </span>
-    <button data-move="start" title="Back to the start (Home)">⏮</button>
-    <button id="back" class="big" title="Back (left arrow)">◀ Back</button>
-    <button id="play" class="big" title="Play or pause (space)">▶ Play</button>
-    <button id="forward" class="big go" title="Forward (right arrow)">Next ▶</button>
-    <button data-move="previous-block" title="Back one block">« block</button>
-    <button data-move="next-block" title="Jump to the next block (N)">block »</button>
-    <button data-move="next-auction" title="Jump to the next auction (A)">auction »</button>
-    <label>Speed <select id="speed"><option value="6000">½×</option><option value="3200" selected>1×</option><option value="1800">2×</option><option value="700">5×</option><option value="80">20×</option></select></label>
-    <input type="range" id="scrub" min="0" value="0" aria-label="Go to any tick already seen">
-    <span id="clock"></span>
+  <div id="story">
+    <div id="caption" aria-live="polite"></div>
+    <div id="transport">
+      <div>
+        <span class="pair" role="group" aria-label="What one move is">
+          <button data-pace="step" title="One move is one major step (M switches, Shift+arrow borrows the other)">Steps</button><button data-pace="message" title="One move is one single message (M switches, Shift+arrow borrows the other)">Messages</button>
+        </span>
+        <button data-move="start" title="Back to the start (Home)">⏮</button>
+        <button id="back" class="big" title="Back (left arrow)">◀ Back</button>
+        <button id="play" class="big" title="Play or pause (space)">▶ Play</button>
+        <button id="forward" class="big go" title="Forward (right arrow)">Next ▶</button>
+        <label>Speed <select id="speed"><option value="6000">½×</option><option value="3200" selected>1×</option><option value="1800">2×</option><option value="700">5×</option><option value="80">20×</option></select></label>
+      </div>
+      <div>
+        <button data-move="previous-block" title="Back one block">« block</button>
+        <button data-move="next-block" title="Jump to the next block (N)">block »</button>
+        <button data-move="next-auction" title="Jump to the next auction (A)">auction »</button>
+        <input type="range" id="scrub" min="0" value="0" aria-label="Go to any tick already seen">
+        <span id="clock"></span>
+      </div>
+    </div>
   </div>
+  <section id="console" aria-label="Console">
+    <div class="bar">
+      <h2 id="console-title">Console</h2><span class="grow"></span>
+      <label class="explain"><input type="checkbox" id="explain"> Explanation</label>
+      <button id="console-size" aria-expanded="false" title="Make the console bigger or smaller (C)">⤢ Bigger</button>
+    </div>
+    <div id="lines"></div>
+  </section>
 </footer>
 <div id="welcome"></div>
 <script type="module" src="main.js"></script>

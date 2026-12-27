@@ -1,6 +1,7 @@
 // Small helpers shared by the services: amounts, orders, and the SQL-shaped messages.
 import { hashTypedData, type Hex } from 'viem'
 import { CHAIN_ID, LABELS, SETTLEMENT, TOKENS } from '../chain/addresses.ts'
+import { units } from '../units.ts'
 
 export const SOLVERS = ['daisy', 'bramble', 'buttercup'] as const
 export type Solver = (typeof SOLVERS)[number]
@@ -20,15 +21,7 @@ export function amount(atoms: string | bigint, token: string, digits?: number): 
   const text = units(atoms, decimals, digits ?? (symbol === 'WETH' ? 4 : 2))
   return `${digits === undefined ? text.replace(/(\.\d\d\d*?)0+$/, '$1') : text} ${symbol}`
 }
-export function units(atoms: string | bigint, decimals: number, digits = 2): string {
-  const value = BigInt(atoms)
-  const abs = value < 0n ? -value : value
-  const base = 10n ** BigInt(decimals)
-  // Truncates. Rounding up could show an amount nobody ever had.
-  const fraction = (abs % base).toString().padStart(decimals, '0').slice(0, digits)
-  const whole = (abs / base).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-  return `${value < 0n ? '-' : ''}${whole}${digits && fraction ? `.${fraction}` : ''}`
-}
+export { units }
 
 /** `You get`, but `Goat gets`. */
 export const does = (address: string, verb: string) => {

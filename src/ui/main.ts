@@ -1,9 +1,11 @@
 // Buttons, keys and the play loop. The world itself lives in the server.
 import { api, type View } from './api.ts'
+import { drawConsole } from './console.ts'
 import { $, h } from './dom.ts'
 import { Board } from './intents.ts'
 import { GameMap } from './map.ts'
-import { drawCaption, drawClock, drawInside, drawLegend, drawScore, drawSteps, type Pace, type Tab } from './panels.ts'
+import { drawCaption, drawClock, drawInside, drawLegend, drawScore, drawSteps, titleOf, type Pace, type Tab } from './panels.ts'
+import type { Reading } from './tree.ts'
 
 const map = new GameMap($<HTMLCanvasElement>('map'))
 let view: View
@@ -11,6 +13,8 @@ let opened: string | null = null
 let tab: Tab = 'now'
 let playing = false
 let pace: Pace = localStorage.getItem('pace') === 'message' ? 'message' : 'step'
+let explaining = localStorage.getItem('explain') === 'yes'
+let animation = 0 // how long the map needs for the current tick
 let job: Promise<void> = Promise.resolve()
 
 const speed = () => Number($<HTMLSelectElement>('speed').value)
@@ -28,18 +32,21 @@ function notice(text: string | null) {
   $('notice').hidden = !text
 }
 
+const reading = (): Reading => ({ labels: view.labels, tokens: Object.fromEntries(Object.entries(view.tokens).map(([symbol, t]) => [t.address, { symbol, decimals: t.decimals }])), explain: explaining })
+
 async function draw(next: View, direction: -1 | 0 | 1) {
   view = next
-  map.show(view, direction, speed())
+  // Played fast, the boxes hurry. Moved by hand, they always take the time to be read.
+  animation = map.show(view, direction, playing ? speed() : 3200)
   drawCaption(view, move); drawSteps(view, move); drawScore(view); drawClock(view, pace); drawLevers()
   $('intents-toggle').hidden = !view.house.awake
   board.update(view)
   document.querySelectorAll('#stories button').forEach((b) => b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.story === view.story)))
   document.querySelectorAll<HTMLButtonElement>('[data-move="start"], #back, [data-move="previous-block"]').forEach((b) => { b.disabled = view.cursor === 0 })
-  await drawOpened()
+  await Promise.all([drawConsole(view, reading()), drawOpened()])
 }
 const board = new Board({
-  send: (intents, strategies) => { showBoard(false); act('intents', { intents, strategies }, 'Signed and sent soon: press Next or Play and follow the intents.') },
+  send: (intents, strategies) => { showBoard(false); act('intents', { intents, strategies }, 'The intents are on their way. Press Next or Play to follow them.') },
   close: () => showBoard(false),
 })
 function showBoard(on: boolean) {
@@ -52,7 +59,7 @@ async function drawOpened() {
   if (!opened) return
   const id = opened
   const inside = await api.inspect(id)
-  if (opened === id) drawInside(inside, view, tab, { tab: (t) => { tab = t; $('inside').scrollTop = 0; void queue(drawOpened) }, close: () => open(null), go: move })
+  if (opened === id) drawInside(inside, view, tab, reading(), { explain: () => setExplaining(!explaining), tab: (t) => { tab = t; $('inside').scrollTop = 0; void queue(drawOpened) }, close: () => open(null), go: move })
 }
 function open(id: string | null) {
   if (id !== opened) $('inside').scrollTop = 0
@@ -113,7 +120,7 @@ async function play() {
       else if (refused) { stop(); notice('Paused: the contract refused the trade. The order goes back to auction in every block until it expires. Press play to watch it again, or go back and change something.') }
     })
     // The wait below only paces the viewer. The world has its own clock and does not see it.
-    await new Promise((r) => setTimeout(r, Math.max(0, speed() - (performance.now() - began))))
+    await new Promise((r) => setTimeout(r, Math.max(0, Math.max(speed(), animation) - (performance.now() - began))))
   }
 }
 
@@ -183,6 +190,24 @@ $('zoom-in').addEventListener('click', () => map.zoomBy(1.4))
 $('zoom-out').addEventListener('click', () => map.zoomBy(1 / 1.4))
 $('overview').addEventListener('click', () => map.overview())
 map.onPick = open
+map.onAway = (id) => {
+  $('away').hidden = !id
+  if (id) { $('away').textContent = `This happens out of view: ${titleOf(id)}. Show it`; $('away').onclick = () => map.reveal(id) }
+}
+function setExplaining(on: boolean) {
+  explaining = on
+  localStorage.setItem('explain', on ? 'yes' : 'no')
+  $<HTMLInputElement>('explain').checked = on
+  void queue(async () => { await Promise.all([drawConsole(view, reading()), drawOpened()]) })
+}
+$('explain').addEventListener('change', () => setExplaining($<HTMLInputElement>('explain').checked))
+$<HTMLInputElement>('explain').checked = explaining
+function resizeConsole() {
+  const big = document.body.classList.toggle('big-console')
+  $('console-size').textContent = big ? '⤡ Smaller' : '⤢ Bigger'
+  $('console-size').setAttribute('aria-expanded', String(big))
+}
+$('console-size').addEventListener('click', resizeConsole)
 addEventListener('keydown', (e) => {
   const at = e.target instanceof HTMLElement ? e.target : document.body
   if (e.ctrlKey || e.metaKey || e.altKey || at.matches('input[type=text], select')) return
@@ -195,6 +220,7 @@ addEventListener('keydown', (e) => {
   const moves: Record<string, string> = { arrowright: FORWARD[other ? flip : pace], arrowleft: BACK[other ? flip : pace], home: 'start', n: 'next-block', a: 'next-auction' }
   if (key === ' ') { if (at.matches('button, summary')) at.blur(); e.preventDefault(); void play() }
   else if (key === 'm') setPace(flip)
+  else if (key === 'c') resizeConsole()
   else if (key === 'escape') open(null)
   else if (moves[key]) { e.preventDefault(); move(moves[key]) }
 })
@@ -203,4 +229,4 @@ drawLegend()
 await document.fonts.ready
 await Promise.all(['400', '500', '600', '700'].map((w) => document.fonts.load(`${w} 12px "Fira Sans"`)).concat(document.fonts.load('400 12px "Fira Mono"'), document.fonts.load('500 12px "Fira Mono"')))
 await queue(async () => draw(await api.view(), 0))
-map.opening(1)
+map.opening()

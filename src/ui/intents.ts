@@ -2,14 +2,15 @@
 // The board holds drafts only. Nothing in the world changes until they are sent.
 import { TOKENS, POOLS, TRADERS, type Trader } from '../chain/addresses.ts'
 import { ALL, MOST_SOLUTIONS, STRATEGIES, type Idea, type Strategy, type Wish } from '../solver/strategies.ts'
-import { PRESETS, type Draft, type Preset, type Symbol } from '../solver/presets.ts'
+import { addressOf, minimum, PRESETS, toIntent, type Draft, type Preset, type Symbol } from '../solver/presets.ts'
 import { amount } from '../services/common.ts'
+import { STRATEGY_DOCS } from '../real.ts'
 import { api, type Preview, type View } from './api.ts'
+import { link } from './console.ts'
 import { $, h } from './dom.ts'
 
 const COLOR: Record<Trader, string> = { user: '#ffd24a', goat: '#7cc7ee', hen: '#ff9bc4', duck: '#8fd98a' }
 const SYMBOLS = ['WETH', 'USDC', 'COW', 'DAI'] as const
-const addressOf = Object.fromEntries(Object.entries(TOKENS).map(([a, t]) => [t.symbol, a])) as Record<Symbol, string>
 const symbolOf = (address: string) => TOKENS[address]!.symbol
 const FAMILIES = [['road', 'Find a better road'], ['match', 'Match people with each other']] as const
 
@@ -32,12 +33,13 @@ function why(idea: Idea, orders: Map<string, Known>): string {
 function ideaList(ideas: Idea[], orders: Map<string, Known>, options: { picked?: Idea | null; pick?: (i: Idea) => void; allowed?: Set<Strategy>; toggle?: (s: Strategy) => void }) {
   return FAMILIES.map(([family, title]) => h('div', { className: 'family' }, h('h3', {}, title), ...ALL.filter((s) => STRATEGIES[s].family === family).map((s) => {
     const { title, does } = STRATEGIES[s]
+    const doc = STRATEGY_DOCS[s]
     const mine = ideas.filter((i) => i.strategy === s)
     const off = options.allowed ? !options.allowed.has(s) : !mine.length
     const name = h('strong', {}, title)
     return h('div', { className: `strategy${off ? ' off' : ''}` },
       options.toggle ? h('label', {}, h('input', { type: 'checkbox', checked: !off, onchange: () => options.toggle!(s) }), name) : name,
-      h('p', {}, does),
+      h('p', {}, does, ...(doc ? [' ', h('span', { title: doc.look }, link(doc.url, `CoW docs: ${doc.title} ↗`))] : [])),
       ...(off ? [h('p', { className: 'no' }, 'Not allowed.')] : mine.map((i) => {
         const people = i.orders.map((uid) => orders.get(uid)).filter((o) => o !== undefined)
         const content = [
@@ -85,7 +87,7 @@ const tag = ([x, y]: P, text: string, color: string, solid: boolean) => {
 function picture(orders: Known[], shown: Idea[]): SVGElement {
   const colors = [...new Set(orders.map((o) => o.color))]
   const root = s('svg', { viewBox: '0 0 600 480', class: 'picture', role: 'img', 'aria-label': 'Tokens, pools and intents' },
-    s('defs', {}, ...[...colors, '#fff3c4'].map((c) => s('marker', { id: `tip-${c.slice(1)}`, viewBox: '0 0 10 10', refX: 7, refY: 5, markerWidth: 4.2, markerHeight: 4.2, orient: 'auto-start-reverse' }, s('path', { d: 'M0 0 L10 5 L0 10 z', fill: c })))))
+    s('defs', {}, ...[...colors, '#fff3c4'].map((c) => s('marker', { id: `tip-${c.slice(1)}`, viewBox: '0 0 10 10', refX: 7, refY: 5, markerWidth: 3.6, markerHeight: 3.6, orient: 'auto-start-reverse' }, s('path', { d: 'M0 0 L10 5 L0 10 z', style: `fill:${c}` })))))
   const [roads, arrows, words] = [s('g', {}), s('g', {}), s('g', {})]
   const swaps = shown.flatMap((i) => i.swaps)
   const served = new Set(shown.flatMap((i) => Object.keys(i.receives)))
@@ -132,13 +134,6 @@ function inWords(shown: Idea[], everybody: number): string {
 // ---- The board.
 
 const FOR = [[60, '1 minute'], [120, '2 minutes'], [1800, '30 minutes']] as const
-/** Decimal text to base units, without going through floating point. */
-function atoms(text: string, symbol: Symbol): bigint | null {
-  const { decimals } = TOKENS[addressOf[symbol]]!
-  const match = /^(\d+)(?:\.(\d*))?$/.exec(text.replaceAll(/[ ,]/g, ''))
-  if (!match || (match[2] ?? '').length > decimals) return null
-  return BigInt(match[1]! + (match[2] ?? '').padEnd(decimals, '0')) || null
-}
 
 export class Board {
   private drafts: Draft[] = []
@@ -170,19 +165,7 @@ export class Board {
   }
   private change(work: () => void) { work(); this.preset = null; this.draw(); this.ask(0) }
 
-  /** The least the owner accepts, worked out from the market price. */
-  private minimum(d: Draft): bigint | null {
-    const sells = atoms(d.amount, d.sell)
-    if (!sells) return null
-    const { prices } = this.view
-    const fair = (sells * BigInt(prices[addressOf[d.sell]]!)) / BigInt(prices[addressOf[d.buy]]!)
-    return (fair * BigInt(Math.round((100 - d.below) * 100))) / 10_000n || null
-  }
-  private intents() {
-    return this.drafts.map((d) => ({
-      trader: d.trader, sellToken: addressOf[d.sell], buyToken: addressOf[d.buy], sellAmount: String(atoms(d.amount, d.sell) ?? ''), buyAmount: String(this.minimum(d) ?? ''), validFor: this.good,
-    }))
-  }
+  private intents() { return this.drafts.map((d) => toIntent(d, this.view.prices, this.good)) }
   private orders(): Known[] {
     return this.intents().map((i, n) => ({ ...i, uid: String(n), who: TRADERS[i.trader], color: COLOR[i.trader] }))
   }
@@ -238,7 +221,7 @@ export class Board {
     const least = h('b', { className: 'least' })
     const how = h('span', { className: 'how' })
     const words = () => {
-      const min = this.minimum(d)
+      const min = minimum(d, this.view.prices)
       least.textContent = min ? amount(min, addressOf[d.buy]) : '…'
       how.textContent = d.below === 0 ? 'the market price' : `${Math.abs(d.below)}% ${d.below > 0 ? 'under' : 'over'} market`
     }
@@ -305,7 +288,7 @@ export function drawBasket(view: View) {
     ...rows.map((r) => h('div', { className: 'fare' }, dot(COLOR[r.trader]),
       h('div', {}, h('b', {}, r.owner), ` ${r.sells} for ${r.buys}`, h('br'),
         r.got ? h('span', { className: 'good' }, `got ${r.got}`) : h('span', { className: 'dim' }, `at least ${r.minimum}, ${r.status || 'being signed'}`),
-        r.got && h('span', { className: 'dim' }, `, ${r.better} above the minimum`)))),
+        r.got && h('span', { className: 'dim', title: 'Compared with the minimum' }, ` (+${r.better})`)))),
     ...verdicts.map((v) => h('div', { className: 'verdict' },
       h('b', {}, v.how ? STRATEGIES[v.how].title : 'One pool'), ` by ${v.solver}, ${v.orders} order${v.orders > 1 ? 's' : ''}`,
       v.matched !== null && v.matched >= 0.1 ? `, ${v.matched}% without a pool` : '', h('br'),

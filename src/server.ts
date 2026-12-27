@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { decodeFunctionResult, encodeFunctionData, type Hex } from 'viem'
 import { BUILDINGS, CHAIN, ROAD } from './atlas.ts'
+import { card, detail, line, readable } from './console.ts'
 import { ACCOUNTS, ALLOWLIST, LABELS, POOLS, SETTLEMENT, TOKENS, TRADERS, USDC, WETH, type Trader } from './chain/addresses.ts'
 import { allowlistAbi } from './chain/evm.ts'
 import { diff, fingerprint } from './kernel/kernel.ts'
@@ -141,31 +142,51 @@ export class Game {
     const before = cursor > 0 ? frames[cursor - 1]!.world : null
     const chain = world.services.chain as ChainState
     const faces = Object.fromEntries([...this.setup.services].map(([id, s]) => [id, s.face(world.services[id], world.now)]))
+    const sent = basket(world)
     return {
       story: this.story, cursor, last: frames.length - 1, now: world.now, block: chain.height, fingerprint: fingerprint(world),
-      steps: steps(frames), road: ROAD,
+      steps: steps(frames),
+      // Whoever names a minimum has no need to ask for a price.
+      road: sent?.named ? ROAD.filter((title) => title !== 'Solvers answer with a price') : ROAD,
       tick: tick && {
         ...tick, message: light(tick.message), sent: tick.sent.map(light),
         changes: diff(before!.services[tick.service], world.services[tick.service]),
         because: tick.message.kind === 'player' ? null : tick.message.cause,
         // The calls made while a settlement ran, for the light show between the contracts.
         trace: tick.message.name === 'execute' ? contractTour(chain) : [],
+        card: card(tick.message),
       },
+      log: cursor ? this.log(cursor).lines : [],
       queue: world.queue.map(light),
       faces: { ...faces, ...this.contractFaces(world.services), ...sleeping(world.services.autopilot.drivers) },
       blocks: chain.blocks.slice(-8).map((b) => ({ number: b.number, transactions: b.transactions.map((t) => ({ method: t.method, ok: t.status === 'success' })) })),
       building: chain.building !== null,
       waiting: [...(chain.building?.transactions ?? []), ...chain.mempool].map((t) => t.method),
-      scoreboard: scoreboard(world), basket: basket(world),
+      scoreboard: scoreboard(world), basket: sent,
       house: { awake: world.services.autopilot.drivers.includes('buttercup') as boolean, strategies: world.services['engine-buttercup'].strategies as Strategy[] },
       purses: Object.fromEntries((Object.keys(TRADERS) as Trader[]).map((t) => [t, world.services.wallet.accounts[t].balances])) as Record<Trader, Record<string, string>>,
       prices: NATIVE_PRICES,
       behaviour: world.services['driver-bramble'].behaviour as string,
       behaviours: BEHAVIOURS as Record<string, string>,
       tokens: Object.fromEntries(Object.entries(TOKENS).map(([address, t]) => [t.symbol, { address, decimals: t.decimals }])),
+      labels: LABELS,
       idle: idle(frames, world, cursor),
       notice: null as string | null,
     }
+  }
+
+  /** The ticks up to `to`, back to the major step before them, as lines of the console. */
+  log(to: number) {
+    const { frames } = this.timeline
+    if (!Number.isInteger(to) || to < 1 || to >= frames.length) throw new Error('no such tick')
+    let first = to
+    while (first > 1 && !frames[first - 1]!.tick!.milestone && to - first < 60) first--
+    return { lines: frames.slice(first, to + 1).map(line) }
+  }
+  detail(n: number) {
+    const { frames, cursor } = this.timeline
+    if (!Number.isInteger(n) || n < 1 || n > cursor) throw new Error('no such tick')
+    return detail(frames, n)
   }
 
   private contractFaces(services: any) {
@@ -201,7 +222,6 @@ export class Game {
     const touched = tick?.service === service
     return {
       id, messages: messages.slice(-200).reverse(),
-      labels: LABELS,
       state: service === 'chain' ? await this.contractState(id) : world.services[service],
       changes: touched && service !== 'chain' ? diff(frames[cursor - 1]!.world.services[service], world.services[service]) : [],
       reads: touched ? tick!.reads : [],
@@ -218,7 +238,7 @@ export class Game {
       const solvers: Record<string, any> = {}
       for (const s of SOLVERS) {
         const { data } = await this.setup.read(world, { to: ALLOWLIST, data: encodeFunctionData({ abi: allowlistAbi, functionName: 'isSolver', args: [ACCOUNTS[s].address] }) })
-        solvers[LABELS[ACCOUNTS[s].address.toLowerCase()]!] = { address: ACCOUNTS[s].address.toLowerCase(), isSolver: decodeFunctionResult({ abi: allowlistAbi, functionName: 'isSolver', data: data as Hex }) }
+        solvers[ACCOUNTS[s].address.toLowerCase()] = { isSolver: decodeFunctionResult({ abi: allowlistAbi, functionName: 'isSolver', data: data as Hex }) }
       }
       return { address: ALLOWLIST, solvers, transactions: transactions.filter((t) => t.to === ALLOWLIST), waiting: chain.mempool.filter((t) => t.to === ALLOWLIST) }
     }
@@ -240,7 +260,7 @@ const sleeping = (drivers: Solver[]) => (drivers.includes('buttercup') ? {} : Ob
 /** Bodies are fetched when a building is opened. The map only needs the envelope. */
 const light = ({ body, ...rest }: Message) => rest
 
-function contractTour(chain: ChainState): string[] {
+function contractTour(chain: ChainState): { to: string; name: string }[] {
   const tx = chain.building?.transactions.at(-1)
   if (!tx || tx.to !== SETTLEMENT) return []
   const at: Record<string, string> = { [ALLOWLIST]: 'allowlist' }
@@ -248,7 +268,7 @@ function contractTour(chain: ChainState): string[] {
     if (label === 'Vault relayer') at[address] = 'relayer'
     if (label.endsWith('pool')) at[address] = 'pools'
   }
-  return tx.trace.filter((c) => c.from === SETTLEMENT && c.to && at[c.to] && !c.delegate).map((c) => at[c.to!]!)
+  return tx.trace.filter((c) => c.from === SETTLEMENT && c.to && at[c.to] && !c.delegate).map((c) => ({ to: at[c.to!]!, name: `${readable(c).call}()` }))
 }
 
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' }
@@ -272,6 +292,8 @@ export async function serve(port: number) {
     if (path === '/api/story') return game.start(String(body.story))
     if (path === '/api/act') return game.act(String(body.kind), body)
     if (path === '/api/preview') return game.preview(body)
+    if (path.startsWith('/api/log/')) return game.log(Number(path.slice('/api/log/'.length)))
+    if (path.startsWith('/api/tick/')) return game.detail(Number(path.slice('/api/tick/'.length)))
     if (path.startsWith('/api/inspect/')) return game.inspect(path.slice('/api/inspect/'.length))
     throw new Error('not found')
   }

@@ -234,7 +234,7 @@ export const ZONES = [
   { title: 'B · HELPERS', x: 1287, y: 100, w: 278, h: 830 },
   { title: 'C · PROTOCOL BACKEND', x: 20, y: 378, w: 1208, h: 173 },
   { title: 'D · SOLVERS', x: 337, y: 655, w: 891, h: 430 },
-  { title: 'D · HOUSE SOLVER', x: 1287, y: 975, w: 278, h: 555 },
+  { title: 'HOUSE SOLVER', x: 1287, y: 975, w: 278, h: 555 },
   { title: 'E · ON-CHAIN', x: 20, y: 1175, w: 1208, h: 355 },
   { title: 'F · AFTER THE TRADE', x: 20, y: 1682, w: 1208, h: 401 },
 ]

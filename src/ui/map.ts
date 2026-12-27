@@ -6,7 +6,11 @@ import { beltBed, bush, FONT, ground, MONO, noise, OWNER, parcel, REALITY, rock,
 type Point = [number, number]
 interface Camera { x: number; y: number; z: number }
 type Mail = View['queue'][number]
-interface Trip { path: Point[]; kind: string; name: string; start: number; end: number; reverse: boolean }
+interface Trip { path: Point[]; kind: string; title: string; gist: string; start: number; ms: number }
+
+/** A box appears, waits to be read, moves fast, waits again, and is gone. Shares of the whole trip. */
+const TRIP = { appears: 0.06, leaves: 0.36, lands: 0.56, fades: 0.93 }
+const CUT_MS = 280 // one view dissolves into the next; the camera never travels
 
 const GOLD = '#ffd24a'
 const PAPER = '#f3efdc'
@@ -16,6 +20,7 @@ const WAGON = 143
 const HOUSES = new Map([...BUILDINGS, CHAIN].map((b) => [b.id, b]))
 const LIVE = BUILDINGS.filter((b) => b.reality !== 'absent')
 
+const between = (t: number, a: number, b: number) => Math.min(1, Math.max(0, (t - a) / (b - a)))
 const pathLength = (p: Point[]) => p.slice(1).reduce((s, [x, y], i) => s + Math.hypot(x - p[i]![0], y - p[i]![1]), 0)
 function along(path: Point[], t: number): Point {
   let left = pathLength(path) * Math.min(1, Math.max(0, t))
@@ -34,9 +39,10 @@ export class GameMap {
   detail = 0
   follow = true
   onPick: (id: string | null) => void = () => {}
+  /** Says which building the action is in when it is out of view, and null when all can be seen. */
+  onAway: (id: string | null) => void = () => {}
   selected: string | null = null
   private cam: Camera = { x: 640, y: 800, z: 0.4 }
-  private wish = 0.4 // the zoom the viewer chose; following may leave it for a moment
   private view: View | null = null
   private readonly canvas: HTMLCanvasElement
   private readonly c: Ctx
@@ -45,7 +51,9 @@ export class GameMap {
   private hover: string | null = null
   private trips: Trip[] = []
   private glowing = new Map<string, number>() // building, and the moment its light starts
-  private pan: { from: Camera; to: Camera; start: number; end: number } | null = null
+  private roads: { path: Point[]; kind: string }[] = [] // the roads used since the last major step
+  private before: { canvas: HTMLCanvasElement; start: number } | null = null // the old view, fading out
+  private handledUntil = 0 // while the viewer drags or zooms, the floor is drawn roughly
   private train = { from: 0, start: 0, end: 0 }
   private frame = 0
   private busyUntil = 0
@@ -59,56 +67,81 @@ export class GameMap {
 
   // ---- What the rest of the page may ask for.
 
-  /** Shows a tick. `direction` animates one step forward or back; 0 jumps. */
-  show(view: View, direction: -1 | 0 | 1, ms: number) {
+  /** Shows a tick. `direction` animates one step forward; anything else jumps.
+   *  Returns how long the animation needs, so that nobody cuts it short. */
+  show(view: View, direction: -1 | 0 | 1, ms: number): number {
     const old = this.view
     this.view = view
     this.trips = []
+    this.roads = []
     this.glowing.clear()
+    const { tick } = view
     const now = performance.now()
+    if (!tick) { this.busyUntil = 0; this.onAway(null); this.draw(); return 0 }
+
+    const m = tick.message
+    const home = houseOf(m)
+    const tour = tick.trace
+    const spots = tour.length ? ['settlement', ...tour.map((c) => c.to)] : [home]
+    const start = now + (this.keepInSight(spots) ? CUT_MS : 0)
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
-    const tick = direction < 0 ? old?.tick : view.tick
-    const span = direction && !calm && tick ? Math.min(ms, 900) : 0
-    this.busyUntil = now + span
-    if (tick) {
-      const home = houseOf(tick.message)
-      const path = tick.message.kind === 'player' ? null : roadOf(tick.message)
-      const travel = path && span ? span * 0.62 : 0
-      if (path && span) this.trips.push({ path, kind: tick.message.kind, name: label(tick.message), start: now + (direction < 0 ? span - travel : 0), end: now + (direction < 0 ? span : travel), reverse: direction < 0 })
-      if (direction >= 0) {
-        this.glowing.set(home, now + travel)
-        // While a settlement runs, the contracts call each other. Show whom, in order.
-        const tour = tick.trace.filter((id, i, all) => id !== all[i - 1])
-        if (tour.length) this.glowing.set('settlement', now)
-        tour.forEach((id, i) => {
-          const step = span / (tour.length + 1)
-          this.glowing.set(id, now + i * step)
-          const road = route('settlement', id, null)
-          if (road && span) this.trips.push({ path: road, kind: 'rpc', name: '', start: now + i * step, end: now + (i + 0.9) * step, reverse: false })
-        })
-      } else if (view.tick) this.glowing.set(houseOf(view.tick.message), now)
-      if (this.follow && old?.cursor !== view.cursor) this.keepInSight([tick.message.from === tick.message.to ? home : tick.message.from, home], span || 400)
+    const animate = direction === 1 && !calm && ms >= 300
+    const full = m.kind === 'player' ? null : roadOf(m)
+    // A road can start far outside the view. The box then appears where the road comes into sight.
+    const path = full && this.visible(full)
+    let end = start
+
+    if (tour.length) {
+      // While a settlement runs, the contracts call each other. Show whom, in order.
+      this.glowing.set('settlement', start)
+      const each = animate ? Math.min(ms * 0.3, 1000) : 0
+      tour.forEach((call, i) => {
+        const road = route('settlement', call.to, null)
+        if (!this.glowing.has(call.to)) this.glowing.set(call.to, start + each * (i + TRIP.lands))
+        if (road && animate) this.trips.push({ path: road, kind: 'rpc', title: call.name, gist: '', start: start + i * each, ms: each })
+      })
+      end = start + each * tour.length
+    } else {
+      const span = animate ? Math.min(ms * 0.8, 3400) : 0
+      this.glowing.set(home, path && animate ? start + span * TRIP.lands : start)
+      if (animate) {
+        this.trips.push({ path: path ?? [this.doorstep(home)], kind: m.kind, title: tick.card.title, gist: tick.card.gist, start, ms: span })
+        end = start + span
+      }
     }
-    if (old && old.block !== view.block && direction) this.train = { from: (view.block - old.block) * WAGON, start: now, end: now + Math.max(span, 1) }
+    // After a major step, the roads its messages took stay lit.
+    if (direction === 1 && old && view.cursor > old.cursor + 1)
+      for (const s of view.log) {
+        const road = s.from === s.to ? null : route(s.from, s.to, s.site)
+        if (road && s.kind !== 'player') this.roads.push({ path: road, kind: s.kind })
+      }
+    if (old && old.block !== view.block && direction) this.train = { from: (view.block - old.block) * WAGON, start: now, end: animate && view.block === old.block + 1 ? now + 500 : now }
+    this.busyUntil = end
     this.draw()
+    return end - now
   }
 
-  overview(ms = 400) {
+  overview() {
     const { width, height } = this.size()
-    this.choose({ x: WORLD_BOX.x + WORLD_BOX.w / 2, y: WORLD_BOX.y + WORLD_BOX.h / 2, z: Math.min(width / WORLD_BOX.w, height / WORLD_BOX.h) }, ms)
+    this.cut({ x: WORLD_BOX.x + WORLD_BOX.w / 2, y: WORLD_BOX.y + WORLD_BOX.h / 2, z: Math.min(width / WORLD_BOX.w, height / WORLD_BOX.h) })
   }
   /** Close enough to read, starting at the top, where a trade starts. */
-  opening(ms = 400) {
+  opening() {
     const { width, height } = this.size()
     const z = Math.min(0.9, width / WORLD_BOX.w)
-    this.choose({ x: WORLD_BOX.x + WORLD_BOX.w / 2, y: WORLD_BOX.y + height / z / 2, z }, ms)
+    this.cut({ x: WORLD_BOX.x + WORLD_BOX.w / 2, y: WORLD_BOX.y + height / z / 2, z })
   }
   focus(id: string, z = Math.max(this.cam.z, 1.45)) {
     const b = HOUSES.get(id)!
     const { width } = this.size()
-    this.choose({ x: b.w > 400 ? 1190 : b.x + b.w / 2, y: b.y + b.h / 2, z: Math.min(z, (width * 0.8) / Math.min(b.w, 300)) }, 450)
+    this.cut({ x: b.w > 400 ? 1190 : b.x + b.w / 2, y: b.y + b.h / 2, z: Math.min(z, (width * 0.8) / Math.min(b.w, 300)) })
   }
-  zoomBy(factor: number) { this.choose({ ...this.cam, z: this.clamp(this.wish * factor) }, 180) }
+  /** Brings a building into view without changing the zoom. */
+  reveal(id: string) {
+    const b = boxOf(id)
+    this.cut({ x: b.x + b.w / 2, y: b.y + b.h / 2, z: this.cam.z })
+  }
+  zoomBy(factor: number) { this.cut({ ...this.cam, z: this.cam.z * factor }) }
   redraw() { this.draw() }
 
   // ---- Camera.
@@ -122,29 +155,67 @@ export class GameMap {
     this.canvas.height = Math.round(height * dpr)
     this.paint(performance.now())
   }
-  private fly(to: Camera, ms: number) {
-    const now = performance.now()
-    this.pan = { from: { ...this.cam }, to: { ...to, z: this.clamp(to.z) }, start: now, end: now + Math.max(1, ms) }
+  /** Shows another part of the map. The picture dissolves; it does not slide, which makes people dizzy. */
+  private cut(to: Camera) {
+    this.onAway(null)
+    const next = { ...to, z: this.clamp(to.z) }
+    if (next.x === this.cam.x && next.y === this.cam.y && next.z === this.cam.z) return
+    if (this.view && this.canvas.width) {
+      const canvas = document.createElement('canvas')
+      canvas.width = this.canvas.width
+      canvas.height = this.canvas.height
+      canvas.getContext('2d', { alpha: false })!.drawImage(this.canvas, 0, 0)
+      this.before = { canvas, start: performance.now() }
+    }
+    this.cam = next
     this.draw()
   }
-  private choose(to: Camera, ms: number) { this.wish = this.clamp(to.z); this.fly(to, ms) }
-  /** Moves the camera only when the action would otherwise leave the middle of the screen. */
-  private keepInSight(ids: string[], ms: number) {
-    const spots = ids.map((id) => (id === 'chain' ? { x: 1050, y: TRAIN.y - 30, w: 300, h: 60 } : HOUSES.get(id))).filter((b) => b !== undefined)
-    if (!spots.length) return
-    const [left, right] = [Math.min(...spots.map((b) => b.x)), Math.max(...spots.map((b) => b.x + b.w))]
-    const [top, bottom] = [Math.min(...spots.map((b) => b.y)), Math.max(...spots.map((b) => b.y + b.h))]
+  /** Stays where it is as long as the action can be seen. Otherwise it changes to one of a few fixed
+   *  views, always at the zoom the viewer chose. Returns whether the picture changed. */
+  private keepInSight(ids: string[]): boolean {
     const { width, height } = this.size()
-    const cam = this.pan?.to ?? this.cam
-    // Zooms out for a long trip, back in after it, but never so far that the words are lost.
-    const fits = Math.min((width * 0.86) / (right - left), (height * 0.86) / (bottom - top))
-    const z = Math.min(this.wish, Math.max(fits, 0.55))
-    if (fits < z && ids.length > 1) return void this.keepInSight(ids.slice(-1), ms) // where it lands matters most
-    const seen = { w: (width * 0.86) / z / 2, h: (height * 0.86) / z / 2 }
-    const x = Math.max(right - seen.w, Math.min(left + seen.w, cam.x))
-    const y = Math.max(bottom - seen.h, Math.min(top + seen.h, cam.y))
-    if (x !== cam.x || y !== cam.y || z !== cam.z) this.fly({ x, y, z }, Math.max(ms * 0.6, 120))
+    const half = { w: width / this.cam.z / 2, h: height / this.cam.z / 2 }
+    const bounds = (all: string[]) => {
+      const spots = all.map(boxOf)
+      return { left: Math.min(...spots.map((b) => b.x)) - 12, right: Math.max(...spots.map((b) => b.x + b.w)) + 12, top: Math.min(...spots.map((b) => b.y)) - 26, bottom: Math.max(...spots.map((b) => b.y + b.h)) + 12 }
+    }
+    let box = bounds(ids)
+    if (box.right - box.left > half.w * 2 || box.bottom - box.top > half.h * 2) box = bounds(ids.slice(0, 1))
+    const holds = (x: number, y: number) => box.left >= x - half.w && box.right <= x + half.w && box.top >= y - half.h && box.bottom <= y + half.h
+    if (holds(this.cam.x, this.cam.y)) { this.onAway(null); return false }
+    if (!this.follow) { this.onAway(ids[0]!); return false }
+    const views = (from: number, size: number, h: number) => {
+      if (size <= h * 2) return [from + size / 2]
+      const steps = Math.ceil((size - h * 2) / (h * 0.7))
+      return Array.from({ length: steps + 1 }, (_, i) => from + h + ((size - h * 2) * i) / steps)
+    }
+    let best: { x: number; y: number; far: number } | null = null
+    for (const x of views(WORLD_BOX.x, WORLD_BOX.w, half.w)) for (const y of views(WORLD_BOX.y, WORLD_BOX.h, half.h)) {
+      const far = Math.hypot(x - this.cam.x, y - this.cam.y)
+      if (holds(x, y) && (!best || far < best.far)) best = { x, y, far }
+    }
+    this.cut({ x: best?.x ?? (box.left + box.right) / 2, y: best?.y ?? (box.top + box.bottom) / 2, z: this.cam.z })
+    return true
   }
+  /** The end of a road from where it can be seen. */
+  private visible(path: Point[]): Point[] {
+    const [left, top] = this.toWorld(0, 0)
+    const { width, height } = this.size()
+    const [right, bottom] = this.toWorld(width, height)
+    const pad = 40 / this.cam.z
+    const inside = ([x, y]: Point) => x > left + pad && x < right - pad && y > top + pad && y < bottom - pad
+    if (!inside(path.at(-1)!)) return path
+    const length = pathLength(path)
+    let from = length
+    while (from > 0 && inside(along(path, (from - 10) / length))) from -= 10
+    if (from <= 0) return path
+    const rest: Point[] = [along(path, from / length)]
+    let walked = 0
+    path.slice(1).forEach((p, i) => { walked += Math.hypot(p[0] - path[i]![0], p[1] - path[i]![1]); if (walked > from) rest.push(p) })
+    return rest
+  }
+  /** Where a message stands that does not travel: an alarm, or a lever. */
+  private doorstep(id: string): Point { const b = boxOf(id); return [b.x + b.w / 2, b.y + 26] }
   private toWorld(px: number, py: number): Point {
     const { width, height } = this.size()
     return [this.cam.x + (px - width / 2) / this.cam.z, this.cam.y + (py - height / 2) / this.cam.z]
@@ -157,12 +228,13 @@ export class GameMap {
   private controls() {
     const el = this.canvas
     let drag: { x: number; y: number; cam: Camera; moved: boolean } | null = null
-    el.addEventListener('pointerdown', (e) => { el.setPointerCapture(e.pointerId); this.pan = null; drag = { x: e.offsetX, y: e.offsetY, cam: { ...this.cam }, moved: false } })
+    el.addEventListener('pointerdown', (e) => { el.setPointerCapture(e.pointerId); drag = { x: e.offsetX, y: e.offsetY, cam: { ...this.cam }, moved: false } })
     el.addEventListener('pointermove', (e) => {
       if (drag) {
         const [dx, dy] = [e.offsetX - drag.x, e.offsetY - drag.y]
         if (Math.hypot(dx, dy) > 4) drag.moved = true
         if (drag.moved) {
+          this.handledUntil = performance.now() + 150
           this.cam.x = Math.max(WORLD_BOX.x, Math.min(WORLD_BOX.x + WORLD_BOX.w, drag.cam.x - dx / this.cam.z))
           this.cam.y = Math.max(WORLD_BOX.y, Math.min(WORLD_BOX.y + WORLD_BOX.h, drag.cam.y - dy / this.cam.z))
           el.style.cursor = 'grabbing'
@@ -183,13 +255,12 @@ export class GameMap {
     el.addEventListener('dblclick', (e) => { const id = this.hit(e.offsetX, e.offsetY); if (id) this.focus(id) })
     el.addEventListener('wheel', (e) => {
       e.preventDefault()
-      this.pan = null
+      this.handledUntil = performance.now() + 150
       const [wx, wy] = this.toWorld(e.offsetX, e.offsetY)
       const lines = e.deltaMode === 1 ? 24 : e.deltaMode === 2 ? 400 : 1 // Firefox counts lines
       const z = this.clamp(this.cam.z * Math.exp(-Math.max(-200, Math.min(200, e.deltaY * lines)) * 0.0016))
       const { width, height } = this.size()
       this.cam = { x: wx - (e.offsetX - width / 2) / z, y: wy - (e.offsetY - height / 2) / z, z }
-      this.wish = z
       this.draw()
     }, { passive: false })
   }
@@ -199,14 +270,9 @@ export class GameMap {
   private draw() { if (!this.frame) this.frame = requestAnimationFrame((t) => { this.frame = 0; this.paint(t) }) }
 
   private paint(now: number) {
-    if (this.pan) {
-      const { from, to, start, end } = this.pan
-      const t = ease(Math.min(1, Math.max(0, (now - start) / (end - start))))
-      this.cam = { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t, z: from.z * (to.z / from.z) ** t }
-      if (now >= end) this.pan = null
-    }
-    const moving = this.pan !== null || now < this.busyUntil || now < this.train.end
-    this.background(moving)
+    const handled = now < this.handledUntil
+    const moving = handled || this.before !== null || now < this.busyUntil || now < this.train.end
+    this.background(moving, handled)
     const { c, cam } = this
     const { width, height, dpr } = this.size()
     const s = cam.z * dpr
@@ -217,13 +283,23 @@ export class GameMap {
     const [left, top] = this.toWorld(0, 0)
     const [right, bottom] = this.toWorld(width, height)
     for (const b of BUILDINGS) if (b.x + b.w + 30 > left && b.x - 30 < right && b.y + b.h + 30 > top && b.y - 30 < bottom) this.house(b, now, level)
+    this.usedRoads()
     this.parcels(now, level)
+    if (this.before) {
+      const age = (now - this.before.start) / CUT_MS
+      if (age < 1) {
+        c.setTransform(1, 0, 0, 1, 0, 0)
+        c.globalAlpha = 1 - Math.max(0, age)
+        c.drawImage(this.before.canvas, 0, 0, this.canvas.width, this.canvas.height)
+        c.globalAlpha = 1
+      } else this.before = null
+    }
     if (moving || [...this.glowing.values()].some((t) => now < t)) this.draw()
   }
 
   /** The floor is drawn once and kept. While the camera rests, so is the visible part of it,
    *  redrawn sharp when close up. That leaves one plain copy per frame, which slow laptops manage. */
-  private background(moving: boolean) {
+  private background(moving: boolean, handled: boolean) {
     const { c, cam } = this
     const { dpr } = this.size()
     const [w, h] = [this.canvas.width, this.canvas.height]
@@ -231,7 +307,7 @@ export class GameMap {
     const [left, top] = this.toWorld(0, 0)
     this.floor ??= paintFloor(FLOOR, WORLD_BOX.w * FLOOR, WORLD_BOX.h * FLOOR, WORLD_BOX.x, WORLD_BOX.y)
     c.setTransform(1, 0, 0, 1, 0, 0)
-    if (this.pan) return this.blit(c, scale, left, top, 'low')
+    if (handled) return this.blit(c, scale, left, top, 'low')
     const key = [cam.x, cam.y, cam.z, w, h].join()
     const sharp = scale > FLOOR && !moving
     if (this.still?.key !== key || (sharp && !this.still.sharp)) {
@@ -420,7 +496,7 @@ export class GameMap {
     if (!view) return
     const size = this.px(1, 0.62)
     const taken = new Map<string, number>()
-    const arriving = this.trips.find((t) => now < t.end)
+    const arriving = this.trips.some((t) => now < t.start + t.ms)
     for (const m of view.queue) {
       const path = roadOf(m)
       if (!path) continue
@@ -431,20 +507,71 @@ export class GameMap {
       const length = pathLength(path)
       const at = Math.max(0.1, Math.min(0.55, 60 / length) + ((view.now - m.sentAt) / Math.max(1, m.arrivesAt - m.sentAt)) * 0.3 - (n * 26 * size) / length)
       const born = view.tick && m.cause === view.tick.n && m.from !== m.to
-      if (born && arriving && now < arriving.end) continue
+      if (born && arriving) continue
       const [x, y] = along(path, at)
       parcel(c, m.kind, x, y, 0.95 * size)
       if (level === 3) this.tag(label(m), x, y - 22)
     }
     for (const t of this.trips) {
-      if (now < t.start && !t.reverse) continue
-      if (now > t.end) continue
-      const k = ease(Math.min(1, Math.max(0, (now - t.start) / (t.end - t.start))))
-      const from = Math.min(0.55, 60 / pathLength(t.path))
-      const [x, y] = along(t.path, t.reverse ? 1 - k * (1 - from) : from + k * (1 - from))
-      c.fillStyle = 'rgba(255,255,255,.3)'; c.beginPath(); c.arc(x, y, 19 * size, 0, 7); c.fill()
-      parcel(c, t.kind, x, y, 1.35 * size)
-      if (level > 1 && t.name) this.tag(t.name, x, y - 26 * size)
+      const k = (now - t.start) / t.ms
+      if (k < 0 || k > 1) continue
+      const length = pathLength(t.path)
+      const [from, to] = [Math.min(0.3, 60 / length), 1 - Math.min(0.3, 45 / length)]
+      const [x, y] = length ? along(t.path, from + (to - from) * ease(between(k, TRIP.leaves, TRIP.lands))) : t.path[0]!
+      const grown = Math.min(between(k, 0, TRIP.appears), 1 - between(k, TRIP.fades, 1))
+      c.globalAlpha = grown
+      c.fillStyle = 'rgba(255,255,255,.3)'; c.beginPath(); c.arc(x, y, 21 * size, 0, 7); c.fill()
+      parcel(c, t.kind, x, y, 1.5 * size * (0.6 + 0.4 * grown))
+      this.card(t.title, t.gist, x, y, 30 * size)
+      c.globalAlpha = 1
+    }
+  }
+  /** What is in the box, in letters of a fixed size on the screen, never cut off by the edge of the view. */
+  private card(title: string, gist: string, x: number, y: number, above: number) {
+    const { c } = this
+    const u = 1 / this.cam.z
+    const { width, height } = this.size()
+    const [left, top] = this.toWorld(0, 0)
+    c.font = `600 ${12.5 * u}px ${MONO}`
+    const head = clip(c, title, 330 * u)
+    let w = c.measureText(head).width
+    c.font = `500 ${13 * u}px ${FONT}`
+    const rows: string[] = []
+    for (const word of gist ? gist.split(' ') : []) {
+      const joined = rows.length ? `${rows.at(-1)} ${word}` : word
+      if (rows.length && c.measureText(joined).width <= 300 * u) rows[rows.length - 1] = joined
+      else rows.push(word)
+    }
+    if (rows.length > 3) { rows.length = 3; rows[2] = clip(c, `${rows[2]} …`, 300 * u) }
+    w = Math.max(w, ...rows.map((r) => c.measureText(r).width)) + 20 * u
+    const h = (16 + 17 * (rows.length + 1)) * u
+    const cx = Math.max(left + w / 2 + 6 * u, Math.min(left + (width - 6) * u - w / 2, x))
+    let cy = y - above - h
+    if (cy < top + 6 * u) cy = Math.min(y + above, top + (height - 6) * u - h)
+    c.fillStyle = 'rgba(0,0,0,.35)'; round(c, cx - w / 2 + 3 * u, cy + 4 * u, w, h, 7 * u); c.fill()
+    c.fillStyle = PAPER; round(c, cx - w / 2, cy, w, h, 7 * u); c.fill()
+    c.strokeStyle = '#8a6a1c'; c.lineWidth = 2 * u; c.stroke()
+    c.textAlign = 'left'; c.textBaseline = 'middle'
+    c.fillStyle = '#7a4a00'; c.font = `600 ${12.5 * u}px ${MONO}`; c.fillText(head, cx - w / 2 + 10 * u, cy + 16 * u)
+    c.fillStyle = '#1b1a15'; c.font = `500 ${13 * u}px ${FONT}`
+    rows.forEach((r, i) => c.fillText(r, cx - w / 2 + 10 * u, cy + (33.5 + 17 * i) * u))
+  }
+  /** Lights up the roads of a major step, with arrows for the direction. */
+  private usedRoads() {
+    const { c } = this
+    if (!this.roads.length) return
+    c.lineJoin = 'round'; c.lineCap = 'round'
+    for (const { path } of this.roads) {
+      c.strokeStyle = 'rgba(255,210,74,.5)'; c.lineWidth = 7
+      c.beginPath(); path.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.stroke()
+    }
+    c.fillStyle = GOLD
+    for (const { path } of this.roads) {
+      const length = pathLength(path)
+      const [x, y] = along(path, 0.5)
+      const [bx, by] = along(path, 0.5 + Math.min(0.1, 6 / length))
+      c.save(); c.translate(x, y); c.rotate(Math.atan2(by - y, bx - x))
+      c.beginPath(); c.moveTo(9, 0); c.lineTo(-6, -8); c.lineTo(-6, 8); c.closePath(); c.fill(); c.restore()
     }
   }
   private tag(text: string, x: number, y: number) {
@@ -457,6 +584,7 @@ export class GameMap {
   }
 }
 
+const boxOf = (id: string) => (id === 'chain' ? { x: 1050, y: TRAIN.y - 30, w: 300, h: 60 } : HOUSES.get(id)!)
 const label = (m: Mail) => (m.kind === 'reply' ? `answer ${m.status ?? ''}`.trim() : m.name)
 const houseOf = (m: Mail) => (HOUSES.has(m.site ?? '') ? m.site! : m.to)
 const roadOf = (m: Mail) => (m.from === m.to ? null : route(m.from, m.to, m.site))

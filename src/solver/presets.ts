@@ -1,5 +1,5 @@
 // Ready-made sets of intents for the board. Each is built so that one strategy shines.
-import type { Trader } from '../chain/addresses.ts'
+import { TOKENS, type Trader } from '../chain/addresses.ts'
 import type { Strategy } from './strategies.ts'
 
 export type Symbol = 'WETH' | 'USDC' | 'COW' | 'DAI'
@@ -8,6 +8,27 @@ export interface Draft { trader: Trader; sell: Symbol; amount: string; buy: Symb
 export interface Preset { id: string; shows: Strategy; title: string; look: string; intents: Draft[] }
 
 const d = (trader: Trader, amount: string, sell: Symbol, buy: Symbol, below: number): Draft => ({ trader, amount, sell, buy, below })
+
+export const addressOf = Object.fromEntries(Object.entries(TOKENS).map(([a, t]) => [t.symbol, a])) as Record<Symbol, string>
+
+/** Decimal text to the smallest unit, without going through floating point. `null` if it is no amount. */
+export function atoms(text: string, symbol: Symbol): bigint | null {
+  const { decimals } = TOKENS[addressOf[symbol]]!
+  const match = /^(\d+)(?:\.(\d*))?$/.exec(text.replaceAll(/[ ,]/g, ''))
+  if (!match || (match[2] ?? '').length > decimals) return null
+  return BigInt(match[1]! + (match[2] ?? '').padEnd(decimals, '0')) || null
+}
+/** The least the owner accepts, worked out from the market price. */
+export function minimum(d: Draft, prices: Record<string, string>): bigint | null {
+  const sells = atoms(d.amount, d.sell)
+  if (!sells) return null
+  const fair = (sells * BigInt(prices[addressOf[d.sell]]!)) / BigInt(prices[addressOf[d.buy]]!)
+  return (fair * BigInt(Math.round((100 - d.below) * 100))) / 10_000n || null
+}
+/** What is sent. An amount that cannot be read becomes an empty text. */
+export const toIntent = (d: Draft, prices: Record<string, string>, validFor: number) => ({
+  trader: d.trader, sellToken: addressOf[d.sell], buyToken: addressOf[d.buy], sellAmount: String(atoms(d.amount, d.sell) ?? ''), buyAmount: String(minimum(d, prices) ?? ''), validFor,
+})
 
 export const PRESETS: Preset[] = [
   {
