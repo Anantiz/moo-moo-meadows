@@ -96,6 +96,103 @@ MMA class again, then gym, will probably resume work at like 8pm
 well well well, it was a bit longer; Shit day overall concerning this project, had bad sleep and too many other stuff to do
 
 ### 23:30
-I'll probably try to look at Github Issues and do PRs on Repos more than build something myself here, will surely have more depth/use
+I'll probably try to look at Github Issue$s and do PRs on Repos more than build something myself here, will surely have more depth/use
 Tomorrow: I'll check what is Dune first thing, then see what kind of "accounting" and "rule violations" there is there.
 Going to sleep now.
+
+## Thursday 24 Dec
+
+### 12:15
+Bruh, Dune is paid... there is a free trial tho
+
+### 17:00
+Resuming work: Time to actually do due diligence and open the official ressources and doc.
+Roughly how a batch works:
+
+Something kinda like this:
+a: BUY 3 ETH max=$3004
+b: BUY 1 ETH max=$1000
+c: SELL 2 ETH min=$1980
+d: SELL 4 ETH min=$4005
+==
+a: BUY at most $1,001.33
+b: BUY at most $1,000
+c: SELL at least $990
+d: SELL at least $1,001.25
+
+**Batch goal:**
+GET 4 ETH
+REMOVE 6 ETH
+NET: -2 ETH
+
+spend_budget min($4004)
+profit_max($5985)
+NET: +$1981
+
+e.g: Could buy 2 ETH for $1994 -> Excess: $13;
+
+
+Summing everything in a single goal isn't actually how that work cuz people might have incompatible orders/incentives, and instead of averaging the winn/loss the Batch will drop the worst-loosers, cuz even if the average is an overall win, the win would have been bigger without these worst-actor
+
+Go to external liquidity pool and sell 2 ETH for at least 1981$
+After execution everyone gets back exactly what they first asked for, then the excess gets redistributed via Paying-for-less/Selling-for-more
+The Solver that wins the batch is scored roughly by how much surplus they generate, so they have de-facto incentives to drop bad orders.
+So instead of doing "an average of all orders": they solver for what combinations of orders will unlock the Higher surplus.
+Solvers can submit several solutions, different solutions with non-overlapping constraint can be choosen, so different pocket of "winners" can exist and get rewarded with their own respective Win, instead of an average tanking them more. Stuff like that.
+If an order can't get solved for within it's limit it's excluded from the batch.
+I Could add digger deeper until I actually get the exact way it works, but I already got what I needed for now. It's not exact but it's a sufficient mental model
+
+
+### 19:00
+Note: I'm self aware that so far it seems like I'm over-learning/too-much in theory or not doing much: not actually shipping/building: I had quite a few external obligation/scheduled-things + It's actually complex duh, building something just for the sake of it isn't clever.
+Since the job listing is about the system that tracks the protocol for safety settlements and fairness & co: Better understand the stakes & shit about it.
+"Wait and Save" is a feature that people can opt in so their order (intent) goes on a waiting list for a scheduled batch round every ~5min (instead of ASAP on the current regular batch). It makes said batch MUCH larger so higher chances for Coincidence of Wants
+COW token lives on existing chains it's not a chain of it's own, Solver rewards are paid in COW token,# holders can redeem them against the DAO treasury (that earns Dollars/ETH/etc through fees), the tokens also hold voting right for the DAO. They don't server other that these 2 purposes yet.
+Analogy: A chain is a DB volume, a token is a table inside that DB, where the EVM is "postgress" and UTXO would be "MySQL" or something
+
+## Friday 25 Dec
+
+### 11:00
+Still going to learn about cross-chain swaps afterall.
+"""Ownership Token Framework
+COW has also been added to Aragon's Ownership Token Framework dashboard, which independently maps governance tokens across onchain control, value accrual, verifiability, and token distribution. """
+Let's investigate.
+
+;CoW Foundation, CoW Core Limited, CoW Hosting Limited and CoW Business Limited (together, the “Legal Entities”);
+
+
+"""
+[2027 priorities:](https://snapshot.org/#/s:cow.eth/proposal/0x0c082f3beadef6fe30f0571774f89652b8e5774e0f4496f455d9c30db763234d)
+- Refine and continued development of the Solana SVM instance
+- Evaluate further network deployments
+- Expansion of smart order offerings (e.g. DCA orders; stop loss orders; etc)
+- Support of new asset types
+- **Decentralise solver acceptance and remove solver bonds**
+- **Continuously optimize the solver competition and associated rules to drive improved price offerings.**
+"""
+I guess these last 2 points are what I'd be doing.
+"by Nomev Labs, Lda" (The Lisbon people)
+
+## Saturday 26 Dec
+
+### 16:00
+Back to work
+genuienly so much out there it's hard to find where to start, so I fetched all repos of the GitHub Organization sent to AI to pinpoint relevant ones.
+These come on top:
+
+[circuit-breaker-validator](https://github.com/cowprotocol/circuit-breaker-validator)
+[solver-rewards](https://github.com/cowprotocol/solver-rewards)
+[dune-queries](https://github.com/cowprotocol/dune-queries)
+
+### 18:00
+Cloned circuit-breaker-validator repo; digging into it.
+
+### 20:00
+I'm going to do a big-big drawing of the entire CoW-Protocol/CoW-swap Ecosystem/Infra phisycally, cuz spatial reasoning is just so useful and intutive. And also: visualizing how things interact together Exactly (which git-repo/Service sits where and is triggered by what) Is essential.
+
+[image](./Cow-Protocol-Map.png)
+
+https://github.com/cowprotocol/services Seems very relevant to the whole op.
+
+## Sunday 27 Dec
+Familly gathering and all did scrape off much of my time these last days and I've been quite distracted, but today is the day things get real. I'm a man of my word, so watch.

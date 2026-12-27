@@ -11,6 +11,8 @@ LVR: Loss vs Rebalancing (It's taking advantage of a liquidity-pool through arbi
 PGA: Priority Gas Auction
 TVL: Total value locked
 ECDSA: Elliptic Curve Digital Signature Algorithm
+RWA: Real World Asset
+TWAP: Time Weighted Average Price
 
 (Guys wtf with this shit tones of acronyms btw, feels like I'm doing government forms)
 
@@ -90,3 +92,6 @@ mev-geth, mev-relay; "transaction bundles" (Flashbots specific ; != batch). But 
 mev-boost is the proof-of-stake version
 
 mev-share; SUAVE (to protect from major token-holder that risk centralizing the system)
+
+
+## Understanding *Cloned Repos edition*
