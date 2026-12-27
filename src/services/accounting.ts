@@ -99,7 +99,8 @@ const max = (a: bigint, b: bigint) => (a > b ? a : b)
 /**
  * CoW's performance reward, per auction the solver won: what the auction was worth, minus what it
  * would have been worth without this solver. At most half the protocol fee it brought in; at
- * least minus the penalty cap of the orders it won and failed to settle.
+ * least minus the penalty cap of the orders it won and failed to settle. A solver can win one
+ * auction with several solutions, and only some of them may have settled.
  */
 export function rewards(scores: any[], onchain: any[]): PayoutLine[] {
   return SOLVERS.map((s) => {
@@ -109,11 +110,14 @@ export function rewards(scores: any[], onchain: any[]): PayoutLine[] {
     const won = scores.filter((a) => a.winners.some((w: any) => w.solver === solver))
     for (const a of won) {
       const total = sum(a.winners.map((w: any) => w.score))
-      const settled = a.settlements.some((x: any) => x.solver === solver && x.block_number <= a.auction.deadline)
-      const missed = settled ? 0n : sum(a.winners.filter((w: any) => w.solver === solver).map((w: any) => w.score))
+      const mine = a.winners.filter((w: any) => w.solver === solver)
+      const kept = new Set(a.settlements.filter((x: any) => x.solver === solver && x.block_number <= a.auction.deadline).map((x: any) => x.solution_uid))
+      const missed = sum(mine.filter((w: any) => !kept.has(w.uid)).map((w: any) => w.score))
       const reference = BigInt(a.reference_scores.find((r: any) => r.solver === solver)?.reference_score ?? 0)
-      const fee = !settled ? 0n : sum(a.executions.flatMap((e: any) => e.protocol_fee_tokens.map((t: string, i: number) => (BigInt(e.protocol_fee_amounts[i]) * BigInt(NATIVE_PRICES[t]!)) / 10n ** 18n)))
-      const penalty = settled ? 0n : sum(a.auction.penalty_caps_native)
+      const ordersOf = (won: any[]) => a.proposed.filter((p: any) => won.some((w) => w.uid === p.solution_uid)).map((p: any) => p.order_uid)
+      const settled = ordersOf(mine.filter((w: any) => kept.has(w.uid)))
+      const fee = sum(a.executions.filter((e: any) => settled.includes(e.order_uid)).flatMap((e: any) => e.protocol_fee_tokens.map((t: string, i: number) => (BigInt(e.protocol_fee_amounts[i]) * BigInt(NATIVE_PRICES[t]!)) / 10n ** 18n)))
+      const penalty = sum(ordersOf(mine.filter((w: any) => !kept.has(w.uid))).map((uid: string) => a.auction.penalty_caps_native[a.auction.order_uids.indexOf(uid)]))
       const reward = total - reference - missed
       raw += reward
       capped += max(min(reward, fee / 2n), -penalty)

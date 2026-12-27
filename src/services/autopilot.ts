@@ -1,21 +1,22 @@
 // The autopilot runs the auctions: it collects open orders, asks every solver for a bid,
 // picks the winner, tells it to settle, and writes down what the chain says happened.
 import { decodeFunctionResult, encodeFunctionData, type Hex } from 'viem'
-import { ACCOUNTS, ALLOWLIST, COW, SETTLEMENT, USDC, WETH } from '../chain/addresses.ts'
-import { allowlistAbi } from '../chain/evm.ts'
+import { ACCOUNTS, ALLOWLIST, COW, DAI, SETTLEMENT, USDC, WETH } from '../chain/addresses.ts'
+import { allowlistAbi, tokenAbi } from '../chain/evm.ts'
 import type { DecodedLog, SettleCall } from '../chain/decode.ts'
 import type { Context, Service } from '../kernel/types.ts'
 import { arbitrate, feeInBuyToken, type Bid } from './arbitrator.ts'
-import { blockNo, amount, driverOf, insert, iso, plural, PROTOCOL_FEE_BPS, short, SOLVER_NAMES, SOLVERS, take, units, update, type Solver, type Statement } from './common.ts'
+import { blockNo, amount, driverOf, insert, listing, iso, plural, PROTOCOL_FEE_BPS, SOLVER_NAMES, SOLVERS, take, TWO_SOLVERS, units, update, type Solver, type Statement } from './common.ts'
 
 /** Mainnet's rule: the winner's transaction must land in the very next block. */
 export const SUBMISSION_DEADLINE_BLOCKS = 1
 
-/** Wei of ETH for 10^18 atoms of each token, as CoW expresses it. ETH at 3,010 USDC, COW at 0.30 USDC. */
+/** Wei of ETH for 10^18 atoms of each token, as CoW expresses it. ETH at 3,010 USDC, COW at 0.30 USDC, DAI at 1 USDC. */
 export const NATIVE_PRICES: Record<string, string> = {
   [WETH]: (10n ** 18n).toString(),
   [USDC]: ((10n ** 36n) / (3010n * 10n ** 6n)).toString(),
   [COW]: ((10n ** 18n * 30n) / (3010n * 100n)).toString(),
+  [DAI]: (10n ** 18n / 3010n).toString(),
 }
 /** The most a solver can lose for winning an order and not settling it: 0.01% of its volume. */
 const penaltyCap = (sellAmount: string, sellToken: string) => ((BigInt(sellAmount) * BigInt(NATIVE_PRICES[sellToken]!)) / 10n ** 18n / 10_000n).toString()
@@ -23,18 +24,20 @@ const penaltyCap = (sellAmount: string, sellToken: string) => ((BigInt(sellAmoun
 interface Auction { id: number; block: number; orders: any[]; bids: Bid[]; invited: string[]; excluded: string[]; answered: number }
 interface Settling { auctionId: number; solver: string; name: string; solutionUid: number; orders: string[]; deadlineBlock: number }
 interface State {
+  /** Who is asked for bids. In reality, a list in the configuration. */
+  drivers: Solver[]
   block: number
   nextAuctionId: number
   phase: 'waiting for orders' | 'loading orders' | 'collecting bids' | 'choosing a winner'
   openOrders: string[]
   auction: Auction | null
   settling: Settling[]
-  waiting: Record<number, { step: 'orders' | 'bid' | 'settle'; solver?: Solver; auctionId?: number }>
+  waiting: Record<number, { step: 'orders' | 'bid' | 'settle'; solver?: Solver; auctionId?: number; solutionUid?: number }>
 }
 
 export const autopilot: Service<State> = {
   id: 'autopilot',
-  init: (g) => ({ block: g.block, nextAuctionId: 5001, phase: 'waiting for orders', openOrders: [], auction: null, settling: [], waiting: {} }),
+  init: (g) => ({ drivers: TWO_SOLVERS, block: g.block, nextAuctionId: 5001, phase: 'waiting for orders', openOrders: [], auction: null, settling: [], waiting: {} }),
   async handle(state, ctx) {
     const { message: m } = ctx
     if (m.kind === 'notify') {
@@ -62,12 +65,12 @@ export const autopilot: Service<State> = {
       const first = Object.values(solutions[0]?.orders ?? {})[0] as any
       const wait = missing ? ` ${plural(missing, 'bid')} still to come.` : ' All bids are in.'
       return ctx.say(
-        first ? `${name} promises ${amount(first.executedBuy, first.buyToken)}.${wait}` : `${name} has nothing to offer.${wait}`,
+        first ? `${name} promises ${solutions.map((s) => listing(Object.values(s.orders).map((o: any) => amount(o.executedBuy, o.buyToken)))).join('; and in another solution ')}.${wait}` : `${name} has nothing to offer.${wait}`,
         first ? 'A bid is only a claim about the future. Nobody can check it yet.' : undefined,
       )
     }
     // The driver reports on its transaction.
-    const settling = state.settling.find((s) => s.auctionId === job.auctionId && s.name === SOLVER_NAMES[job.solver!])
+    const settling = state.settling.find((s) => s.auctionId === job.auctionId && s.solutionUid === job.solutionUid)
     if (!settling) return
     const ok = m.status === 200
     ctx.send('postgres', 'sql', 'UPDATE', {
@@ -101,11 +104,25 @@ function loadOrders(state: State, ctx: Context) {
 
 async function startAuction(state: State, ctx: Context, rows: any[]) {
   const busy = new Set(state.settling.flatMap((s) => s.orders))
-  const orders = rows.filter((o) => !busy.has(o.uid))
+  const orders: any[] = []
+  const funds = new Map<string, bigint>()
+  let broke = 0
+  for (const o of rows.filter((x) => !busy.has(x.uid))) {
+    // An order whose owner can no longer pay would only make a settlement fail.
+    const purse = `${o.owner} ${o.sell_token}`
+    if (!funds.has(purse)) {
+      const { data } = await ctx.read('can the owner still pay?', { to: o.sell_token, data: encodeFunctionData({ abi: tokenAbi, functionName: 'balanceOf', args: [o.owner] }) })
+      funds.set(purse, decodeFunctionResult({ abi: tokenAbi, functionName: 'balanceOf', data: data as Hex }) as bigint)
+    }
+    const left = funds.get(purse)! - BigInt(o.sell_amount)
+    if (left < 0n) { broke++; continue }
+    funds.set(purse, left)
+    orders.push(o)
+  }
   state.openOrders = rows.map((o) => o.uid)
   if (!orders.length) {
     state.phase = 'waiting for orders'
-    return ctx.say('No order needs an auction right now.')
+    return ctx.say(broke ? `${plural(broke, 'order')} cannot be paid for any more. Nothing else needs an auction.` : 'No order needs an auction right now.')
   }
   const id = state.nextAuctionId++
   const auction: Auction = {
@@ -122,7 +139,7 @@ async function startAuction(state: State, ctx: Context, rows: any[]) {
     id, orders: auction.orders, deadline: iso(ctx.now + 9000), surplusCapturingJitOrderOwners: [],
     tokens: Object.entries(NATIVE_PRICES).map(([address, price]) => ({ address, price, trusted: true })),
   }
-  for (const solver of SOLVERS) {
+  for (const solver of state.drivers) {
     const name = SOLVER_NAMES[solver]
     const allowed = await ctx.read(`is ${name} an approved solver?`, {
       to: ALLOWLIST, data: encodeFunctionData({ abi: allowlistAbi, functionName: 'isSolver', args: [ACCOUNTS[solver].address] }),
@@ -139,12 +156,12 @@ async function startAuction(state: State, ctx: Context, rows: any[]) {
   state.phase = auction.invited.length ? 'collecting bids' : 'waiting for orders'
   const who = auction.excluded.length ? ` ${auction.excluded.join(' and ')} is no longer on the allowlist and is left out.` : ''
   ctx.milestone('The auction opens')
-  ctx.say(`Auction ${id} opens with ${plural(orders.length, 'order')}. The autopilot asks ${auction.invited.join(' and ')} for a bid.${who}`, 'Every solver receives the same auction at the same moment, and none sees the bids of the others.')
+  ctx.say(`Auction ${id} opens with ${plural(orders.length, 'order')}. The autopilot asks ${listing(auction.invited)} for a bid.${who}`, 'Every solver receives the same auction at the same moment, and none sees the bids of the others.')
 }
 
 function chooseWinner(state: State, ctx: Context) {
   const auction = state.auction!
-  const { ranked, referenceScores, discarded } = arbitrate(auction.bids, NATIVE_PRICES)
+  const { ranked, referenceScores, unfair, discarded } = arbitrate(auction.bids, NATIVE_PRICES)
   state.auction = null
   state.phase = 'waiting for orders'
   if (!ranked.length) return ctx.say('No usable bid. The orders stay open for the next auction.')
@@ -159,8 +176,8 @@ function chooseWinner(state: State, ctx: Context) {
         id: auction.id, block: auction.block, deadline, order_uids: auction.orders.map((o) => o.uid), price_tokens: tokens, price_values: tokens.map((t) => NATIVE_PRICES[t]),
         surplus_capturing_jit_order_owners: [], penalty_caps_native: auction.orders.map((o) => o.penaltyCapNative),
       }),
-      insert('proposed_solutions', ...ranked.map((b, uid) => ({ auction_id: auction.id, uid, id: b.solutionId, solver: b.solver, is_winner: b.isWinner, filtered_out: false, score: b.score, price_tokens: [], price_values: [] }))),
-      insert('proposed_trade_executions', ...ranked.flatMap((b, uid) => Object.entries(b.orders).map(([order_uid, o]) => ({ auction_id: auction.id, solution_uid: uid, order_uid, executed_sell: o.executedSell, executed_buy: o.executedBuy })))),
+      insert('proposed_solutions', ...[...ranked, ...unfair].map((b, uid) => ({ auction_id: auction.id, uid, id: b.solutionId, solver: b.solver, is_winner: b.isWinner, filtered_out: unfair.includes(b), score: b.score, price_tokens: [], price_values: [] }))),
+      insert('proposed_trade_executions', ...[...ranked, ...unfair].flatMap((b, uid) => Object.entries(b.orders).map(([order_uid, o]) => ({ auction_id: auction.id, solution_uid: uid, order_uid, executed_sell: o.executedSell, executed_buy: o.executedBuy })))),
       insert('reference_scores', ...Object.entries(referenceScores).map(([solver, reference_score]) => ({ auction_id: auction.id, solver, reference_score }))),
       insert('settlement_executions', ...winners.map((b) => ({ auction_id: auction.id, solver: b.solver, solution_uid: ranked.indexOf(b), start_timestamp: iso(ctx.now), end_timestamp: null, start_block: state.block, end_block: null, deadline_block: deadline, outcome: null }))),
     ],
@@ -168,16 +185,19 @@ function chooseWinner(state: State, ctx: Context) {
   for (const winner of winners) {
     const solver = SOLVERS.find((s) => driverOf(s) === winner.driver)!
     const id = ctx.send(winner.driver, 'http', 'POST /settle', { solutionId: winner.solutionId, submissionDeadlineLatestBlock: deadline, auctionId: auction.id })
-    state.waiting[id] = { step: 'settle', solver, auctionId: auction.id }
+    state.waiting[id] = { step: 'settle', solver, auctionId: auction.id, solutionUid: ranked.indexOf(winner) }
     state.settling.push({ auctionId: auction.id, solver: winner.solver, name: SOLVER_NAMES[solver], solutionUid: ranked.indexOf(winner), orders: Object.keys(winner.orders), deadlineBlock: deadline })
   }
   const nameOf = (driver: string) => SOLVER_NAMES[SOLVERS.find((s) => driverOf(s) === driver)!]
   const scores = ranked.map((b) => `${nameOf(b.driver)} ${units(b.score, 18, 5)}`).join(', ')
   const dropped = discarded.length ? ` ${discarded.map((d) => nameOf(d.bid.driver)).join(', ')} bid below the limit and was dropped.` : ''
+  const thrown = unfair.length ? ` ${plural(unfair.length, 'bid')} on several pairs thrown out: one side would do better on its own.` : ''
+  const champions = [...new Set(winners.map((w) => nameOf(w.driver)))]
+  const several = winners.length > champions.length ? ` with ${plural(winners.length, 'solution')}` : ''
   ctx.milestone('The best bid wins')
   ctx.say(
-    `${winners.map((w) => nameOf(w.driver)).join(' and ')} wins the auction and must settle by block ${blockNo(deadline)}. Scores in ETH: ${scores}.${dropped}`,
-    'The highest score wins. A score is what users gain beyond their minimum, plus the protocol fee, going by what the solver promised.',
+    `${listing(champions)} ${champions.length > 1 ? 'win' : 'wins'} the auction${several} and must settle by block ${blockNo(deadline)}. Scores in ETH: ${scores}.${dropped}${thrown}`,
+    winners.length > 1 ? 'Several bids can win together, as long as no two of them serve the same token pair in the same direction.' : 'The highest score wins. A score is what users gain beyond their minimum, plus the protocol fee, going by what the solver promised.',
   )
 }
 
@@ -189,8 +209,8 @@ function onBlock(state: State, ctx: Context) {
   const notes: string[] = []
   for (const { txHash, gasUsed, call, logs } of settlements) {
     const settled = logs.find((l) => l.address === SETTLEMENT && l.event === 'Settlement')!
-    const mine = state.settling.find((s) => s.auctionId === call.auctionId && s.solver === settled.args.solver)
     const trades = logs.filter((l) => l.address === SETTLEMENT && l.event === 'Trade')
+    const mine = state.settling.find((s) => s.auctionId === call.auctionId && s.solver === settled.args.solver && s.orders.includes(trades[0]?.args.orderUid))
     statements.push(
       insert('settlements', { block_number: number, log_index: settled.logIndex, solver: settled.args.solver, tx_hash: txHash, auction_id: call.auctionId, solution_uid: mine?.solutionUid ?? null, gas_used: gasUsed, effective_gas_price: '0' }),
       insert('trades', ...trades.map((t) => ({ block_number: number, log_index: t.logIndex, order_uid: t.args.orderUid, sell_amount: t.args.sellAmount, buy_amount: t.args.buyAmount, fee_amount: t.args.feeAmount, gas_cost: '0' }))),

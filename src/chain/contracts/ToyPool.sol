@@ -7,18 +7,20 @@ interface IToken {
     function transferFrom(address, address, uint256) external returns (bool);
 }
 
-/// Invented for this simulation. A constant-product pool with a 0.3% fee, like Uniswap v2,
+/// Invented for this simulation. A constant-product pool with a fixed fee, like Uniswap v2,
 /// without liquidity shares, price oracles or flash swaps.
 contract ToyPool {
     address public token0;
     address public token1;
+    uint256 public feeBps;
 
     event Swap(address indexed sender, address tokenIn, uint256 amountIn, uint256 amountOut, address indexed to);
 
-    function init(address token0_, address token1_) external {
+    function init(address token0_, address token1_, uint256 feeBps_) external {
         require(token0 == address(0), "already set up");
         token0 = token0_;
         token1 = token1_;
+        feeBps = feeBps_;
     }
 
     function reserves() public view returns (uint256, uint256) {
@@ -28,8 +30,8 @@ contract ToyPool {
     function quote(address tokenIn, uint256 amountIn) public view returns (uint256) {
         (uint256 r0, uint256 r1) = reserves();
         (uint256 rIn, uint256 rOut) = tokenIn == token0 ? (r0, r1) : (r1, r0);
-        uint256 withFee = amountIn * 997;
-        return (withFee * rOut) / (rIn * 1000 + withFee);
+        uint256 withFee = amountIn * (10000 - feeBps);
+        return (withFee * rOut) / (rIn * 10000 + withFee);
     }
 
     /// Sells an exact amount. Reverts if the pool cannot give at least `minOut`.

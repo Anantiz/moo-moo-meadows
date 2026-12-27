@@ -36,6 +36,7 @@ const QUERIES: Record<string, (t: Record<string, Row[]>, p: Row) => any> = {
       winners: t.proposed_solutions!.filter((s) => s.auction_id === a.id && s.is_winner),
       reference_scores: t.reference_scores!.filter((s) => s.auction_id === a.id),
       settlements: t.settlements!.filter((s) => s.auction_id === a.id),
+      proposed: t.proposed_trade_executions!.filter((s) => s.auction_id === a.id),
       executions: t.order_execution!.filter((s) => s.auction_id === a.id),
     })),
 }
