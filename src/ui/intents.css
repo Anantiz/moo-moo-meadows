@@ -1,0 +1,65 @@
+/* Covers everything below the header. */
+body { position: relative; }
+#board { position: absolute; grid-row: 2 / 4; inset: 0; z-index: 4; background: var(--bg); display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(300px, 370px) minmax(0, 1fr) minmax(300px, 380px); }
+#board .bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+#board .bar h2 { font-size: 18px; text-transform: none; letter-spacing: 0; margin: 0; }
+#board .bar p { margin: 0; flex: 1; }
+#board .left, #board .right { overflow-y: auto; scrollbar-width: thin; scrollbar-color: #5c543e transparent; padding: 10px 14px; background: var(--panel); }
+#board .left { border-right: 1px solid var(--line); }
+#board .right { border-left: 1px solid var(--line); }
+#board h3 { font: 600 13px "Fira Sans"; color: var(--gold); margin: 12px 0 6px; }
+#board .left h3:first-child, #board h3.first { margin-top: 0; }
+#board .look { margin: 8px 0 0; color: var(--dim); }
+#board .presets { display: flex; flex-wrap: wrap; gap: 5px; }
+#board .presets button { padding: 3px 8px; }
+#board .card { position: relative; background: var(--well); border: 1px solid var(--line); border-left: 5px solid; border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; display: grid; gap: 5px; }
+#board .card .line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#board .card .line:first-of-type { padding-right: 26px; }
+#board .card .gone { position: absolute; right: 6px; top: 6px; padding: 0 6px; border: 0; background: none; color: var(--dim); }
+#board .card select { padding: 3px 4px; }
+#board .card .who { font-weight: 700; }
+#board .card input[type=text] { width: 82px; font: 500 14px "Fira Mono"; padding: 3px 6px; background: var(--bg); color: var(--paper); border: 1px solid #5c543e; border-radius: 4px; }
+#board .card input[type=range] { flex: 1; min-width: 90px; accent-color: var(--gold); }
+#board .card .least { font: 500 14px "Fira Mono"; }
+#board .card .how { color: var(--dim); font-size: 13px; width: 122px; text-align: right; }
+#board .outcome { font-size: 13px; min-height: 18px; }
+#board .add { width: 100%; }
+#board .middle { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; justify-items: center; gap: 6px; padding: 8px 12px; min-height: 0; }
+.says { margin: 0; text-align: center; max-width: 62ch; text-wrap: pretty; min-height: 40px; }
+#board .send { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; padding: 8px 14px; border-top: 1px solid var(--line); background: var(--panel); }
+#board-note { flex: 1; color: var(--dim); text-align: right; }
+#board .send .go { font: 600 15px "Fira Sans"; padding: 7px 20px; }
+
+.picture { width: 100%; height: 100%; min-height: 0; }
+.picture text { font: 600 12px "Fira Sans"; }
+.picture path { fill: none; stroke-linecap: round; }
+.picture marker path { stroke: none; }
+.picture .road { stroke: #4b4433; }
+.picture .road-name { fill: #a59d85; font-weight: 500; paint-order: stroke; stroke: var(--bg); stroke-width: 5px; }
+.picture .flow { stroke: #fff3c4; stroke-width: 3.5; }
+.picture .wish { stroke-width: 2.5; stroke-dasharray: 5 6; opacity: .75; }
+.picture .wish.on { stroke-width: 5; stroke-dasharray: none; opacity: 1; }
+.picture .token { fill: var(--panel); stroke-width: 4; }
+.picture .token-name { fill: var(--paper); font: 700 15px "Fira Sans"; }
+
+.who-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 3px; flex: none; }
+.family h3 { margin-top: 14px !important; }
+.strategy { border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; margin-bottom: 7px; background: var(--well); }
+.strategy.off { opacity: .6; }
+.strategy label { display: flex; gap: 7px; align-items: center; color: var(--paper); font-size: 14px; cursor: pointer; }
+.strategy > strong { font-size: 14px; }
+.strategy p { margin: 2px 0 0; color: var(--dim); font-size: 13px; }
+.idea { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; margin-top: 5px; padding: 4px 7px; font: 400 13px/1.4 "Fira Sans"; background: #2c2a21; border: 1px solid #453f2f; border-radius: 4px; }
+.idea > span:nth-child(2) { flex: 1; }
+.idea b { font-weight: 600; }
+.idea em { font-style: normal; color: var(--dim); }
+.idea.fails { background: none; border-color: transparent; padding-top: 1px; padding-bottom: 1px; }
+.idea.picked { border-color: #fff3c4; background: #3b3728; color: var(--paper); }
+.idea.picked:hover { background: #3b3728; }
+.idea .chosen { font: 700 10.5px "Fira Sans"; color: #1b1a15; background: var(--gold); border-radius: 8px; padding: 1px 7px; }
+.no { color: #e0a08f; }
+.notebook .picture { height: 300px; }
+
+.fare { display: flex; gap: 7px; align-items: baseline; margin: 5px 0; font-size: 13px; }
+.dim { color: var(--dim); }
+.verdict { border-top: 1px solid var(--line); margin-top: 7px; padding-top: 7px; font-size: 13px; }

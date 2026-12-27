@@ -2,7 +2,7 @@
 module: server
 path: src/server.ts
 status: mvp
-depends: [kernel, services, chain]
+depends: [kernel, services, chain, solver]
 owns: [current_game]
 accountable: server
 ---
@@ -10,6 +10,7 @@ WHAT: holds the one running game and answers the browser (with src/story.ts, src
 
 ## Provides
 - GET /api/view · POST /api/move {to} · POST /api/story {story} · POST /api/act {kind, ...}
+- POST /api/preview {intents, strategies} · what the house solver would do. Changes nothing
 - GET /api/inspect/<building> · raw state, messages, what is on its way
 - GET /api/log/<tick> · the messages of one major step · GET /api/tick/<tick> · everything about one
 - console.ts · a message in a developer's words: the request, its content, calls and events

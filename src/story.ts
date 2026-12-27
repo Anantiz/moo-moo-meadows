@@ -5,8 +5,10 @@ import type { Frame } from './kernel/timeline.ts'
 import type { World } from './kernel/types.ts'
 import type { ChainState } from './services/chain.ts'
 import type { Check } from './services/oversight.ts'
-import { LABELS, SETTLEMENT } from './chain/addresses.ts'
+import { LABELS, SETTLEMENT, TOKENS, TRADERS, type Trader } from './chain/addresses.ts'
 import { amount } from './services/common.ts'
+import type { HouseState } from './services/solvers.ts'
+import type { Strategy } from './solver/strategies.ts'
 
 /** The major steps so far, and how many messages each one took. */
 export function steps(frames: Frame[]): { n: number; title: string; messages: number }[] {
@@ -73,7 +75,7 @@ export function scoreboard(world: World): Scoreboard | null {
     if (s.is_winner) { promised = e.executed_buy; winner = name(s.solver) }
   }
   const chain = world.services.chain as ChainState
-  const tx = [...chain.blocks.flatMap((b) => b.transactions), ...(chain.building?.transactions ?? [])].find((t) => t.to === SETTLEMENT && t.settle?.auctionId === auction.id)
+  const tx = [...chain.blocks.flatMap((b) => b.transactions), ...(chain.building?.transactions ?? [])].find((t) => t.to === SETTLEMENT && t.settle?.auctionId === auction.id && LABELS[t.from] === winner && (t.status !== 'success' || t.logs.some((l) => l.args.orderUid === mine.uid)))
   if (!tx || promised === null) return board
   board.contract = { accepted: tx.status === 'success', reason: tx.revertReason }
   const delivered: string | undefined = tx.logs.find((l) => l.event === 'Trade' && l.args.orderUid === mine.uid)?.args.buyAmount
@@ -82,7 +84,7 @@ export function scoreboard(world: World): Scoreboard | null {
     const missing = BigInt(promised) - BigInt(delivered)
     if (missing > 0n) board.missing = show(missing)
   }
-  const check = (world.services.breaker.checks as Check[]).find((c) => c.auctionId === auction.id)
+  const check = (world.services.breaker.checks as Check[]).find((c) => c.txHash === tx.txHash)
   if (check) {
     board.breaker = !check.verdict ? 'checking' : check.verdict.valid ? 'valid' : 'invalid'
     board.verdict = check.verdict
@@ -93,4 +95,44 @@ export function scoreboard(world: World): Scoreboard | null {
     board.summary = board.breaker === 'invalid' ? `${won} The circuit breaker compared the two and objected.` : `${won} So far nobody has noticed.`
   } else if (board.breaker === 'valid') board.summary = `${winner} delivered what it promised. The contract and the circuit breaker both agree.`
   return board
+}
+
+/** The orders of the latest visit to the app, side by side. For sets of intents, where one line per order says more than one trade in detail. */
+export interface Basket {
+  /** Sent from the intent board, with a minimum named by the owner instead of a quote. */
+  named: boolean
+  rows: {
+    trader: Trader; owner: string; sells: string; buys: string; minimum: string; status: string
+    /** What it got on-chain, and how far that is above the minimum, in percent. */
+    got: string | null; better: string | null
+    solver: string | null; how: Strategy | null
+  }[]
+  /** One entry per settlement that served any of them. */
+  verdicts: { solver: string; orders: number; matched: number | null; how: Strategy | null; breaker: 'checking' | 'valid' | 'invalid' | null }[]
+}
+export function basket(world: World): Basket | null {
+  const orders = world.services.cowswap.orders as any[]
+  const group = orders.at(-1)?.group
+  if (group === undefined) return null
+  const mine = orders.filter((o) => o.group === group)
+  const chain = world.services.chain as ChainState
+  const settlements = [...chain.blocks.flatMap((b) => b.transactions), ...(chain.building?.transactions ?? [])].filter((t) => t.to === SETTLEMENT)
+  const notes = (world.services['engine-buttercup'] as HouseState).notes
+  const verdicts = new Map<string, Basket['verdicts'][number]>()
+  const rows = mine.map((o) => {
+    const { sellToken, buyToken, sellAmount, buyAmount } = o.order
+    const row: Basket['rows'][number] = { trader: o.owner, owner: TRADERS[o.owner as Trader], sells: amount(sellAmount, sellToken), buys: TOKENS[buyToken]!.symbol, minimum: amount(buyAmount, buyToken), status: o.status, got: null, better: null, solver: null, how: null }
+    const tx = settlements.find((t) => t.logs.some((l) => l.event === 'Trade' && l.args.orderUid === o.uid))
+    if (!o.uid || !tx) return row
+    const solver = LABELS[tx.from] ?? tx.from
+    const idea = solver !== 'Buttercup' ? undefined : notes.find((n) => n.auction === String(tx.settle!.auctionId))?.ideas.find((i) => i.solutionId !== null && o.uid in i.receives)
+    const got = BigInt(tx.logs.find((l) => l.event === 'Trade' && l.args.orderUid === o.uid)!.args.buyAmount)
+    const check = (world.services.breaker.checks as Check[]).find((c) => c.txHash === tx.txHash)
+    verdicts.set(tx.txHash, {
+      solver, orders: tx.settle!.trades.length, how: idea?.strategy ?? null, matched: idea?.matched ?? null,
+      breaker: !check ? null : !check.verdict ? 'checking' : check.verdict.valid ? 'valid' : 'invalid',
+    })
+    return { ...row, status: 'filled', got: amount(got, buyToken), better: `${(Number(((got - BigInt(buyAmount)) * 10_000n) / BigInt(buyAmount)) / 100).toFixed(2)}%`, solver, how: idea?.strategy ?? null }
+  })
+  return { named: mine.every((o) => o.quotedBuy === null), rows, verdicts: [...verdicts.values()] }
 }

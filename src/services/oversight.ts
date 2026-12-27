@@ -8,7 +8,7 @@ import { allowlistAbi } from '../chain/evm.ts'
 import type { DecodedLog, SettleCall } from '../chain/decode.ts'
 import type { Service } from '../kernel/types.ts'
 import type { Validator, Verdict } from '../validator/bridge.ts'
-import { amount, plural, short, take } from './common.ts'
+import { amount, listing, plural, short, take } from './common.ts'
 import { signTransaction } from './solvers.ts'
 
 export interface Check {
@@ -18,6 +18,8 @@ export interface Check {
   buyToken: string
   promised: string | null
   delivered: string
+  /** The two numbers above are the first of these. */
+  trades: { uid: string; owner: string; buyToken: string; promised: string | null; delivered: string }[]
   verdict: Verdict | null
 }
 interface BreakerState {
@@ -43,10 +45,11 @@ export const breaker: Service<BreakerState> = {
       }))
       const onchain = { auction_id: call.auctionId, tx_hash: txHash, block_number: m.body.number, solver, trades, hook_candidates: { pre_hooks: [], post_hooks: [] } }
       const [first] = trades
-      state.checks.push({ auctionId: call.auctionId, txHash, solver, buyToken: first!.buy_token, promised: null, delivered: first!.buy_amount, verdict: null })
+      state.checks.push({ auctionId: call.auctionId, txHash, solver, buyToken: first!.buy_token, promised: null, delivered: first!.buy_amount, verdict: null,
+        trades: trades.map((t) => ({ uid: t.order_uid, owner: t.owner, buyToken: t.buy_token, promised: null, delivered: t.buy_amount })) })
       state.waiting[ctx.send('orderbook', 'http', 'GET /api/v2/solver_competition/by_tx_hash/{tx_hash}', { tx_hash: txHash })] = { step: 'competition', onchain }
       return ctx.say(
-        `The circuit breaker notices the settlement of auction ${call.auctionId}. On-chain, the user got ${amount(first!.buy_amount, first!.buy_token)}. It asks what had been promised.`,
+        `The circuit breaker notices the settlement of auction ${call.auctionId}. On-chain, ${trades.length > 1 ? listing(trades.map((t) => `${LABELS[t.owner]} got ${amount(t.buy_amount, t.buy_token)}`)) : `the user got ${amount(first!.buy_amount, first!.buy_token)}`}. It asks what had been promised.`,
         'Until now, nobody has compared the two numbers.',
       )
     }
@@ -61,9 +64,10 @@ export const breaker: Service<BreakerState> = {
         trades: (winner?.orders ?? []).map((o: any) => ({ order_uid: o.id, sell_amount: o.sellAmount, buy_amount: o.buyAmount, already_executed_amount: '0' })),
         order_hooks: {}, // no order in this version of the world asks for hooks
       }
-      check.promised = winner?.orders[0]?.buyAmount ?? null
+      for (const t of check.trades) t.promised = winner?.orders.find((o: any) => o.id === t.uid)?.buyAmount ?? null
+      check.promised = check.trades[0]!.promised
       state.waiting[ctx.send('validator', 'http', 'inspect', { onchain: job.onchain, offchain })] = { step: 'verdict', onchain: job.onchain }
-      return ctx.say(`Promised: ${check.promised ? amount(check.promised, check.buyToken) : 'nothing'}. Delivered: ${amount(check.delivered, check.buyToken)}. The breaker hands both to CoW's validator.`)
+      return ctx.say(`Promised: ${listing(check.trades.map((t) => (t.promised ? amount(t.promised, t.buyToken) : 'nothing')))}. Delivered: ${listing(check.trades.map((t) => amount(t.delivered, t.buyToken)))}. The breaker hands both to CoW's validator.`)
     }
     const verdict = (check.verdict = m.body as Verdict)
     const name = LABELS[check.solver] ?? short(check.solver)
@@ -73,9 +77,9 @@ export const breaker: Service<BreakerState> = {
     const data = encodeFunctionData({ abi: allowlistAbi, functionName: 'removeSolver', args: [check.solver as Hex] })
     const raw = await signTransaction(ctx, ACCOUNTS.breaker, state.nonce++, ALLOWLIST, data)
     ctx.send('chain', 'rpc', 'eth_sendRawTransaction', { raw, method: 'removeSolver', from: ACCOUNTS.breaker.address.toLowerCase(), to: ALLOWLIST }, { site: 'allowlist', delay: 300 })
-    const missing = check.promised ? BigInt(check.promised) - BigInt(check.delivered) : 0n
+    const gaps = check.trades.map((t) => ({ t, by: t.promised ? BigInt(t.promised) - BigInt(t.delivered) : 0n })).filter((x) => x.by !== 0n)
     ctx.say(
-      `The circuit breaker trips: ${name} delivered ${amount(missing, check.buyToken)} less than it promised. It orders the solver's removal.`,
+      `The circuit breaker trips: ${name} delivered ${listing(gaps.map((x) => amount(x.by, x.t.buyToken))) || 'something'} less than it promised. It orders the solver's removal.`,
       'The trade itself stands. The contract had nothing against it. What the solver broke is a rule of the auction, and only this check catches it.',
     )
   },

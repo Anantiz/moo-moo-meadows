@@ -13,6 +13,7 @@ import type { Message } from './kernel/types.ts'
 import { CONTRACT_PLACES, realOf } from './real.ts'
 import type { ChainState } from './services/chain.ts'
 import { BEHAVIOURS } from './services/solvers.ts'
+import { STRATEGIES, type Strategy } from './solver/strategies.ts'
 import { amount, blockNo, plural, short, type Statement } from './services/common.ts'
 
 const name = (address: string) => LABELS[address?.toLowerCase()] ?? short(address)
@@ -57,9 +58,14 @@ const CONTENT: Record<string, (b: any, m: Message) => string> = {
   pools: (b) => `The pools after block ${blockNo(b.block)}: ${b.pools.map((p: any) => `${name(p.address)} ${Object.entries(p.reserves).map(([t, v]) => amount(v as string, t, 0)).join(' + ')}`).join('; ')}`,
   'GET /api/v2/solver_competition/by_tx_hash/{tx_hash}': (b) => `What was promised for transaction ${short(b.tx_hash)}?`,
   'answer GET /api/v2/solver_competition/by_tx_hash/{tx_hash}': (b) => `Auction ${b.auctionId}: ${b.solutions.map((s: any) => `${name(s.solverAddress)}${s.isWinner ? ' (won)' : ''}`).join(', ')}, with every promised amount.`,
+  'place intents': (b) => `${plural(b.intents.length, 'intent')}: ${b.intents.map(trade).join('; ')}`,
+  'set strategies': (b) => (b.strategies.length ? `Allowed from now on: ${b.strategies.map((s: Strategy) => STRATEGIES[s].title).join(', ')}` : 'No strategy is allowed from now on.'),
   inspect: (b) => {
-    const [real, said] = [b.onchain.trades[0], b.offchain.trades[0]]
-    return `Promised ${said ? amount(said.buy_amount, real.buy_token) : 'nothing'}, delivered ${amount(real.buy_amount, real.buy_token)}. Is that right?`
+    const said = new Map<string, any>(b.offchain.trades.map((t: any) => [t.order_uid ?? t.uid, t]))
+    return `${b.onchain.trades.map((real: any, i: number) => {
+      const s = said.get(real.order_uid ?? real.uid) ?? b.offchain.trades[i]
+      return `Promised ${s ? amount(s.buy_amount, real.buy_token) : 'nothing'}, delivered ${amount(real.buy_amount, real.buy_token)}`
+    }).join('; ')}. Is that right?`
   },
   'answer inspect': (b) => (b.valid ? 'Valid: all checks pass.' : `Invalid: ${b.error}`),
   'check the order': (b) => `How is order ${short(b.uid)} doing?`,

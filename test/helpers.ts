@@ -1,5 +1,6 @@
 import type { TestContext } from 'node:test'
 import { Game } from '../src/server.ts'
+import { PRESETS, toIntent } from '../src/solver/presets.ts'
 import { createSetup } from '../src/world.ts'
 
 export type Play = Game
@@ -21,3 +22,5 @@ export async function until(game: Play, done: (v: ReturnType<Play['view']>) => b
   throw new Error(`did not happen within ${max} ticks`)
 }
 export const bids = (v: ReturnType<Play['view']>) => Object.fromEntries((v.scoreboard?.bids ?? []).map((b) => [b.solver, b.promised]))
+/** An example from the intent board, as the board would send it. */
+export const intentsOf = (preset: string, game: Play) => PRESETS.find((p) => p.id === preset)!.intents.map((d) => toIntent(d, game.view().prices, 120))

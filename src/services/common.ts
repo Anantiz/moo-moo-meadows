@@ -1,11 +1,13 @@
 // Small helpers shared by the services: amounts, orders, and the SQL-shaped messages.
 import { hashTypedData, type Hex } from 'viem'
-import { CHAIN_ID, SETTLEMENT, TOKENS } from '../chain/addresses.ts'
+import { CHAIN_ID, LABELS, SETTLEMENT, TOKENS } from '../chain/addresses.ts'
 import { units } from '../units.ts'
 
-export const SOLVERS = ['daisy', 'bramble'] as const
+export const SOLVERS = ['daisy', 'bramble', 'buttercup'] as const
 export type Solver = (typeof SOLVERS)[number]
-export const SOLVER_NAMES: Record<Solver, string> = { daisy: 'Daisy', bramble: 'Bramble' }
+export const SOLVER_NAMES: Record<Solver, string> = { daisy: 'Daisy', bramble: 'Bramble', buttercup: 'Buttercup' }
+/** Who takes part when a world does not say otherwise. In reality this is a list in the configuration of each service. */
+export const TWO_SOLVERS: Solver[] = ['daisy', 'bramble']
 export const driverOf = (s: Solver) => `driver-${s}`
 export const engineOf = (s: Solver) => `engine-${s}`
 
@@ -13,12 +15,20 @@ export const engineOf = (s: Solver) => `engine-${s}`
 export const PROTOCOL_FEE_BPS = 2n
 
 /** `2997381416` of USDC becomes `2,997.38 USDC`. */
-export function amount(atoms: string | bigint, token: string, digits = 2): string {
+export function amount(atoms: string | bigint, token: string, digits?: number): string {
   const { symbol, decimals } = TOKENS[token.toLowerCase()] ?? { symbol: '?', decimals: 0 }
-  return `${units(atoms, decimals, digits)} ${symbol}`
+  // One WETH is worth thousands, so its third and fourth digit still matter.
+  const text = units(atoms, decimals, digits ?? (symbol === 'WETH' ? 4 : 2))
+  return `${digits === undefined ? text.replace(/(\.\d\d\d*?)0+$/, '$1') : text} ${symbol}`
 }
 export { units }
 
+/** `You get`, but `Goat gets`. */
+export const does = (address: string, verb: string) => {
+  const name = LABELS[address] ?? 'somebody'
+  return name === 'You' ? `You ${verb}` : `${name} ${verb}s`
+}
+export const listing = (parts: string[]) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`)
 export const short = (hex: string) => `${hex.slice(0, 8)}…${hex.slice(-4)}`
 export const iso = (ms: number) => new Date(ms).toISOString()
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`

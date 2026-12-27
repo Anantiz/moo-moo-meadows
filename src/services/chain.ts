@@ -1,11 +1,11 @@
 // The blockchain as the services see it: a mempool, a block every 12 seconds, and listeners.
 // The contracts themselves run in src/chain/evm.ts.
 import { keccak256, parseTransaction, stringToHex, type Hex } from 'viem'
-import { ACCOUNTS, ALLOWLIST, COW, LABELS, POOL_A, POOL_B, SETTLEMENT } from '../chain/addresses.ts'
+import { ACCOUNTS, ALLOWLIST, COW, LABELS, POOLS, SETTLEMENT, TRADERS, type Trader } from '../chain/addresses.ts'
 import { decodeLog, decodeSettle, type DecodedLog, type SettleCall } from '../chain/decode.ts'
 import type { Evm, Receipt } from '../chain/evm.ts'
 import type { Context, Service } from '../kernel/types.ts'
-import { blockNo, amount, driverOf, plural, SOLVER_NAMES, SOLVERS } from './common.ts'
+import { blockNo, amount, does, driverOf, listing, plural, SOLVERS } from './common.ts'
 
 export const BLOCK_MS = 12_000
 
@@ -67,12 +67,21 @@ function describe(tx: MinedTx, ctx: Context) {
     if (tx.status === 'reverted')
       return ctx.say(
         `The settlement contract refuses ${who(tx.from)}'s transaction: "${tx.revertReason}". Everything it did is undone.`,
-        tx.revertReason?.includes('limit') ? 'The minimum you signed is enforced by the contract itself. Nobody can go below it.' : 'The contract itself checks who may settle.',
+        tx.revertReason?.includes('limit') ? 'The minimum you signed is enforced by the contract itself. Nobody can go below it.'
+          : tx.revertReason?.startsWith('pool') ? 'An earlier transaction in this block already used that pool, so its price was no longer the one the solver counted on. The orders go to the next auction.'
+          : 'The contract itself checks who may settle.',
       )
-    const trade = tx.logs.find((l) => l.event === 'Trade')!
+    const trades = tx.logs.filter((l) => l.event === 'Trade')
+    const [trade] = trades
+    const alone = trades.length === 1 && who(trade!.args.owner) === 'You'
+    const swaps = tx.logs.filter((l) => l.event === 'Swap').length
     return ctx.say(
-      `The settlement contract accepts ${who(tx.from)}'s transaction. ${amount(trade.args.sellAmount, trade.args.sellToken)} out of your wallet, ${amount(trade.args.buyAmount, trade.args.buyToken)} in.`,
-      'It checked the solver, your signature and your minimum. It did not check the bid: the contract is never told what was promised.',
+      alone
+        ? `The settlement contract accepts ${who(tx.from)}'s transaction. ${amount(trade!.args.sellAmount, trade!.args.sellToken)} out of your wallet, ${amount(trade!.args.buyAmount, trade!.args.buyToken)} in.`
+        : `The settlement contract accepts ${who(tx.from)}'s transaction, with ${plural(trades.length, 'order')} and ${swaps ? plural(swaps, 'pool swap') : 'no pool at all'}: ${listing(trades.map((t) => `${does(t.args.owner, 'get')} ${amount(t.args.buyAmount, t.args.buyToken)}`))}.`,
+      alone
+        ? 'It checked the solver, your signature and your minimum. It did not check the bid: the contract is never told what was promised.'
+        : 'All of it happens at once or not at all. It checked the solver, every signature and every minimum. It never heard of the bid.',
     )
   }
   if (tx.to === ALLOWLIST) {
@@ -107,9 +116,10 @@ function seal(state: ChainState, ctx: Context) {
     const cow = moves(address, COW).reduce((s, l) => s + BigInt(l.args.value), 0n)
     if (cow > 0n) tell(driverOf(solver), { cowReceived: cow.toString() }, 900)
   }
-  if (moves(ACCOUNTS.user.address.toLowerCase()).length) tell('wallet', {}, 200)
+  const moved = (Object.keys(TRADERS) as Trader[]).filter((t) => moves(ACCOUNTS[t].address.toLowerCase()).length)
+  if (moved.length) tell('wallet', { moved }, 200)
   tell('autopilot', { settlements }, 250)
-  if (logs.some((l) => l.address === POOL_A || l.address === POOL_B)) tell('pool-indexer', {}, 300)
+  if (logs.some((l) => l.event === 'Swap' && POOLS.some((p) => p.address === l.address))) tell('pool-indexer', {}, 300)
   for (const s of settlements) {
     const { trace } = settled.find((t) => t.txHash === s.txHash)!
     tell('breaker', { settlement: s, trace }, 1500)

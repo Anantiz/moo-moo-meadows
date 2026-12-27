@@ -1,17 +1,19 @@
 // The order book API: quotes, orders, and what happened in past auctions.
 import { decodeFunctionResult, encodeFunctionData, recoverTypedDataAddress, type Hex } from 'viem'
-import { SETTLEMENT } from '../chain/addresses.ts'
+import { LABELS, SETTLEMENT, traderOf } from '../chain/addresses.ts'
 import { tokenAbi } from '../chain/evm.ts'
 import { envelope, type Envelope, type Service } from '../kernel/types.ts'
 import {
-  amount, driverOf, insert, iso, orderTypedData, orderUid, plural, PROTOCOL_FEE_BPS, short, SOLVER_NAMES, SOLVERS, take,
-  type OrderData, type Statement,
+  amount, driverOf, insert, iso, orderTypedData, orderUid, plural, PROTOCOL_FEE_BPS, short, SOLVER_NAMES, take, TWO_SOLVERS,
+  type OrderData, type Solver, type Statement,
 } from './common.ts'
 
 const RELAYER = '0xc92e8bdf79f0507f65a392b0ab4667716bfe0110'
 
 interface QuoteJob { client: Envelope; request: any; quoteId: number; answers: { solver: string; name: string; buyAmount: string }[]; asked: number }
 interface State {
+  /** Whom to ask for quotes. In reality, a list in the configuration. */
+  drivers: Solver[]
   nextQuoteId: number
   quoting: Record<string, QuoteJob>
   waiting: Record<number, { step: 'quote' | 'insert' | 'status' | 'competition'; client?: Envelope; uid?: string; quoteId?: number; solver?: string }>
@@ -20,15 +22,15 @@ const query = (name: string, params: Record<string, any>, sql: string): Statemen
 
 export const orderbook: Service<State> = {
   id: 'orderbook',
-  init: () => ({ nextQuoteId: 1, quoting: {}, waiting: {} }),
+  init: () => ({ drivers: TWO_SOLVERS, nextQuoteId: 1, quoting: {}, waiting: {} }),
   async handle(state, ctx) {
     const { message: m } = ctx
     const sql = (...statements: Statement[]) => ctx.send('postgres', 'sql', statements[0]!.sql.split(' ')[0]!, { statements, ack: true })
 
     if (m.name === 'POST /api/v1/quote' && m.kind === 'http') {
       const quoteId = state.nextQuoteId++
-      state.quoting[quoteId] = { client: envelope(m), request: m.body, quoteId, answers: [], asked: SOLVERS.length }
-      for (const solver of SOLVERS) {
+      state.quoting[quoteId] = { client: envelope(m), request: m.body, quoteId, answers: [], asked: state.drivers.length }
+      for (const solver of state.drivers) {
         const id = ctx.send(driverOf(solver), 'http', 'GET /quote', {
           sellToken: m.body.sellToken, buyToken: m.body.buyToken, kind: 'sell', amount: m.body.sellAmountBeforeFee,
           deadline: iso(ctx.now + 3000), priceQuality: 'optimal', quoteId,
@@ -39,7 +41,7 @@ export const orderbook: Service<State> = {
     }
 
     if (m.name === 'POST /api/v1/orders' && m.kind === 'http') {
-      const o = m.body as OrderData & { from: Hex; signature: Hex; quoteId: number; appDataHash: Hex }
+      const o = m.body as OrderData & { from: Hex; signature: Hex; quoteId?: number; appDataHash: Hex }
       const order: OrderData = { ...o, appData: o.appDataHash }
       const signer = (await recoverTypedDataAddress({ ...orderTypedData(order), signature: o.signature })).toLowerCase()
       if (signer !== o.from.toLowerCase()) {
@@ -61,12 +63,12 @@ export const orderbook: Service<State> = {
           settlement_contract: SETTLEMENT, sell_token_balance: 'erc20', buy_token_balance: 'erc20', cancellation_timestamp: null,
         }),
         insert('app_data', { contract_app_data: o.appDataHash, full_app_data: m.body.appData }),
-        insert('order_quotes', { order_uid: uid, quote_id: o.quoteId }),
+        ...(o.quoteId === undefined ? [] : [insert('order_quotes', { order_uid: uid, quote_id: o.quoteId })]),
       )
       state.waiting[id] = { step: 'insert', client: envelope(m), uid }
-      ctx.milestone('The order book accepts the order')
+      if (traderOf(signer) === 'user') ctx.milestone('The order book accepts the order')
       return ctx.say(
-        'The order book checks the signature, your balance and your approval, then stores the order.',
+        `The order book checks the signature, the balance and the approval of ${LABELS[signer] === 'You' ? 'your account' : LABELS[signer] ?? 'the owner'}, then stores the order.`,
         'Anyone can recompute who signed from the order and the signature. No login is needed.',
       )
     }
@@ -94,7 +96,7 @@ export const orderbook: Service<State> = {
       const buyAmount = ((gross * (10_000n - PROTOCOL_FEE_BPS)) / 10_000n).toString()
       if (gross > 0n) quote.answers.push({ solver, name: job.solver!, buyAmount })
       quote.asked--
-      if (quote.asked > 0) return ctx.say(`${job.solver} would give ${amount(buyAmount, buyToken)}. The order book waits for the other solver.`)
+      if (quote.asked > 0) return ctx.say(`${job.solver} would give ${amount(buyAmount, buyToken)}. The order book waits for ${quote.asked === 1 ? 'the last solver' : `${quote.asked} more solvers`}.`)
       delete state.quoting[job.quoteId!]
       const best = quote.answers.sort((a, b) => (BigInt(b.buyAmount) > BigInt(a.buyAmount) ? 1 : -1))[0]
       if (!best) {

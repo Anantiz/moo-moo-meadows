@@ -122,6 +122,8 @@ const newBlock = rust('ethrpc/src/block_stream.rs:105 current_block_ws_stream', 
 /** By sender and receiver, kind and name. The parts may be `*`. The most exact entry wins. */
 const MESSAGES: Record<string, Real> = {
   '* > cowswap player click Swap': { places: [app('modules/tradeQuote/services/fetchAndProcessQuote.ts:45 fetchAndProcessQuote', 'asks for a quote through the CoW SDK')], differs: 'The real app asks for a quote while you type. The button comes later.', doc: doc('concepts/how-it-works/flow-of-an-order', 'Flow of an order', 'Step 1, "Review an estimate and set a bound", starts here.') },
+  '* > cowswap player place intents': { places: [app('modules/tradeFlow/services/swapFlow/index.ts:51 swapFlow', 'asks for the signature and sends the order, for one order at a time')], differs: 'The real app belongs to one person and places one order at a time. The orders of strangers meet in the auction.', doc: doc('concepts/introduction/intents', 'Intents', 'Read "What the trader authorizes": your signature sets the limits, and the solvers find the way.') },
+  '* > engine player set strategies': { places: [], differs: 'Invented. Whoever writes a solver decides what it tries.', doc: doc('concepts/how-it-works/coincidence-of-wants', 'Coincidence of wants', 'Compare "Types of CoWs" with the strategies on the board.') },
   '* > driver player set behaviour': { places: [], differs: 'Invented. There is no such switch: whoever writes a driver decides what it does.', doc: rules },
   '* > orderbook http POST /api/v1/quote': { places: [
     rust('orderbook/src/api/post_quote.rs:18 post_quote_handler', 'the endpoint'),
@@ -137,7 +139,7 @@ const MESSAGES: Record<string, Real> = {
   '* > engine http POST /solve': { places: [
     rust('solvers/src/api/routes/solve/mod.rs:7 solve', 'the endpoint'),
     rust('solvers/src/domain/solver/baseline.rs:117 solve', 'searches for the best path through the pools'),
-  ], differs: 'This engine looks at one pool only. Real ones search thousands.', doc: engineApi },
+  ], differs: 'Daisy and Bramble look at one pool only, and Buttercup at six. Real ones search thousands.', doc: engineApi },
   'engine > driver reply POST /solve': { places: [
     rust('driver/src/infra/solver/mod.rs:397 solve', 'reads the answer of the engine'),
     rust('driver/src/domain/competition/solution/encoding.rs:39 tx', 'builds the settle() transaction'),
@@ -305,9 +307,15 @@ export function realOf(m: Pick<Message, 'from' | 'to' | 'kind' | 'name' | 'body'
   }
   return { places: [], differs: 'Nobody has written down yet what the real counterpart is.' }
 }
+const cows = (type: string) => doc('concepts/how-it-works/coincidence-of-wants', `"${type}"`, `Read "${type}" under "Types of CoWs".`)
+/** The strategies of the house solver, where CoW's documentation describes them. */
+export const STRATEGY_DOCS: Record<string, Doc> = {
+  hop: doc('tutorials/arbitrate/solver/solver-engine', '"Baseline"', 'Read "Baseline": the example engine also goes through tokens in between.'),
+  cow: cows('Simple'), middle: cows('Intermediate'), ring: cows('Multidimensional (ring)'),
+}
 /** For the tests. */
 export const allPlaces = () => Object.entries(MESSAGES).flatMap(([key, m]) => m.places.map((p) => ({ key, ...p })))
-export const allDocs = () => [...Object.values(HOMES).flatMap((x) => x.doc ?? []), ...Object.values(MESSAGES).flatMap((x) => x.doc ?? [])]
+export const allDocs = () => [...Object.values(STRATEGY_DOCS), ...Object.values(HOMES).flatMap((x) => x.doc ?? []), ...Object.values(MESSAGES).flatMap((x) => x.doc ?? [])]
 /** The functions of the contracts, by the name of the call. */
 export const CONTRACT_PLACES: Record<string, Place> = {
   settle: sol('GPv2Settlement.sol:121 settle', ''),

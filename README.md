@@ -29,9 +29,15 @@ the browser closed). With direnv, run `direnv allow` once.
 | `C` | make the console bigger or smaller |
 | Explanation | say what every field is |
 | click a building | look inside: numbers, messages, raw state, and a link to the real code |
+| Intents | in the open meadow: write several intents, try strategies, send them |
 | Levers | place an order, change how the solver Bramble behaves |
 
 Start with **A broken promise** and ask yourself who could have noticed.
+
+In the **Open meadow**, you and three neighbours can each want something at the same time. The house
+solver, Buttercup, shows what a solver can do with that: one pool, a split, a detour, a coincidence of
+wants, a ring, or a shared middle. Switch a strategy off to see what it was worth. The six pools hold
+made-up amounts.
 
 The console at the bottom right writes down every message the way a developer would see it: the
 request, the answer, the calls between contracts, and the file and line in CoW's repositories that

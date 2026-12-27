@@ -15,7 +15,7 @@ import {
   decodeErrorResult, decodeFunctionResult, encodeAbiParameters, encodeFunctionData,
   maxUint256, parseAbi, stringToHex, type Abi, type Hex,
 } from 'viem'
-import { ACCOUNTS, ALLOWLIST, COW, POOL_A, POOL_B, SETTLEMENT, TOKENS, USDC, WETH } from './addresses.ts'
+import { ACCOUNTS, ALLOWLIST, COW, DAI, POOLS, SETTLEMENT, TOKENS, USDC, WETH } from './addresses.ts'
 
 const require = createRequire(import.meta.url)
 const artifact = (name: string) => require(`@cowprotocol/contracts/deployments/mainnet/${name}.json`)
@@ -193,27 +193,33 @@ export class Evm {
       await sm.putCode(at(token), hexToBytes(toy.ToyToken.code))
       await exec(token as Hex, encodeFunctionData({ abi: tokenAbi, functionName: 'init', args: [symbol, decimals] }))
     }
-    const mint = (token: Hex, to: Hex, value: bigint) => exec(token, encodeFunctionData({ abi: tokenAbi, functionName: 'mint', args: [to, value] }))
-    for (const [pool, weth, usdc] of [[POOL_A, 1_000n, 3_010_000n], [POOL_B, 400n, 1_202_400n]] as const) {
-      await sm.putCode(at(pool), hexToBytes(toy.ToyPool.code))
-      await exec(pool, encodeFunctionData({ abi: poolAbi, functionName: 'init', args: [WETH, USDC] }))
-      await mint(WETH, pool, weth * 10n ** 18n)
-      await mint(USDC, pool, usdc * 10n ** 6n)
-      // A solver normally sends this approval inside its first settlement. Done once here instead.
-      await exec(WETH, encodeFunctionData({ abi: tokenAbi, functionName: 'approve', args: [pool, maxUint256] }), SETTLEMENT)
-      await exec(USDC, encodeFunctionData({ abi: tokenAbi, functionName: 'approve', args: [pool, maxUint256] }), SETTLEMENT)
+    const mint = (token: Hex, to: Hex, whole: number) => exec(token, encodeFunctionData({ abi: tokenAbi, functionName: 'mint', args: [to, BigInt(whole) * 10n ** BigInt(TOKENS[token]!.decimals)] }))
+    const approve = (token: Hex, spender: Hex, owner: Hex) => exec(token, encodeFunctionData({ abi: tokenAbi, functionName: 'approve', args: [spender, maxUint256] }), owner)
+    for (const { address, tokens, holds, feeBps } of POOLS) {
+      await sm.putCode(at(address), hexToBytes(toy.ToyPool.code))
+      await exec(address, encodeFunctionData({ abi: poolAbi, functionName: 'init', args: [...tokens, feeBps] }))
+      for (const i of [0, 1] as const) {
+        await mint(tokens[i], address, holds[i])
+        // A solver normally sends this approval inside its first settlement. Done once here instead.
+        await approve(tokens[i], address, SETTLEMENT)
+      }
     }
 
     const relayer = decodeFunctionResult({ abi: settlementAbi, functionName: 'vaultRelayer', data: await exec(SETTLEMENT, encodeFunctionData({ abi: settlementAbi, functionName: 'vaultRelayer' })) }) as Hex
-    await mint(WETH, ACCOUNTS.user.address, 5n * 10n ** 18n)
-    await mint(USDC, ACCOUNTS.user.address, 1_000n * 10n ** 6n)
-    await exec(WETH, encodeFunctionData({ abi: tokenAbi, functionName: 'approve', args: [relayer, maxUint256] }), ACCOUNTS.user.address)
-    await exec(USDC, encodeFunctionData({ abi: tokenAbi, functionName: 'approve', args: [relayer, maxUint256] }), ACCOUNTS.user.address)
-    await mint(COW, ACCOUNTS.safe.address, 1_000_000n * 10n ** 18n)
+    const purse = (weth: number, usdc: number, cow: number, dai: number): [Hex, number][] => [[WETH, weth], [USDC, usdc], [COW, cow], [DAI, dai]]
+    const rich = purse(150, 400_000, 1_000_000, 400_000)
+    for (const [who, holds] of [[ACCOUNTS.user, purse(5, 1_000, 20_000, 1_000)], [ACCOUNTS.goat, rich], [ACCOUNTS.hen, rich], [ACCOUNTS.duck, rich]] as const)
+      for (const [token, whole] of holds) {
+        await mint(token, who.address, whole)
+        await approve(token, relayer, who.address)
+      }
+    // The buffers: fees of earlier trades that still lie in the settlement contract. They absorb small slippage.
+    for (const [token, whole] of purse(2, 6_000, 20_000, 6_000)) await mint(token, SETTLEMENT, whole)
+    await mint(COW, ACCOUNTS.safe.address, 1_000_000)
 
     // The mainnet deployment names CoW's multisig as manager. Hand that role to the toy breaker.
     const originalManager = artifact('GPv2AllowListAuthentication_Proxy').args[1] as Hex
-    for (const solver of [ACCOUNTS.daisy, ACCOUNTS.bramble])
+    for (const solver of [ACCOUNTS.daisy, ACCOUNTS.bramble, ACCOUNTS.buttercup])
       await exec(ALLOWLIST, encodeFunctionData({ abi: allowlistAbi, functionName: 'addSolver', args: [solver.address] }), originalManager)
     await exec(ALLOWLIST, encodeFunctionData({ abi: allowlistAbi, functionName: 'setManager', args: [ACCOUNTS.breaker.address] }), originalManager)
 

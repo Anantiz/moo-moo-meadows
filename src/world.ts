@@ -6,6 +6,7 @@ import { accountingServices, PERIOD_MS } from './services/accounting.ts'
 import { autopilot } from './services/autopilot.ts'
 import { BLOCK_MS, makeChain, type ChainState } from './services/chain.ts'
 import { postgres } from './services/database.ts'
+import type { Solver } from './services/common.ts'
 import { orderbook } from './services/orderbook.ts'
 import { breaker, makeValidator } from './services/oversight.ts'
 import { readPools, solverServices, type Pool } from './services/solvers.ts'
@@ -16,7 +17,7 @@ import { Validator } from './validator/bridge.ts'
 const START = Date.UTC(2027, 0, 5)
 const START_BLOCK = 24_000_000
 
-export interface Setup { kernel: Kernel; services: Map<string, Service>; genesis: World; validator: Validator; read: Read; readPools: (world: World) => Promise<Pool[]> }
+export interface Setup { kernel: Kernel; services: Map<string, Service>; genesis: World; /** The same start with other solvers in play. */ startWith: (drivers: Solver[]) => World; validator: Validator; read: Read; readPools: (world: World) => Promise<Pool[]> }
 
 export async function createSetup(): Promise<Setup> {
   const { evm, genesisRoot } = await Evm.create()
@@ -42,5 +43,9 @@ export async function createSetup(): Promise<Setup> {
     tick: 0, now: START, nextMessageId: 3, services: states,
     queue: [clock(1, 'chain', 'slot', BLOCK_MS), clock(2, 'scheduler', 'the week is over', PERIOD_MS)],
   }
-  return { kernel: new Kernel(list, read), services: new Map(list.map((s) => [s.id, s])), genesis, validator, read, readPools: (world) => readPools((_, call) => read(world, call)) }
+  // Who takes part is configuration, written in the state of the three services that need to know.
+  const startWith = (drivers: Solver[]): World => ({
+    ...genesis, services: { ...states, ...Object.fromEntries(['orderbook', 'autopilot', 'pool-indexer'].map((id) => [id, { ...states[id], drivers }])) },
+  })
+  return { startWith, kernel: new Kernel(list, read), services: new Map(list.map((s) => [s.id, s])), genesis, validator, read, readPools: (world) => readPools((_, call) => read(world, call)) }
 }

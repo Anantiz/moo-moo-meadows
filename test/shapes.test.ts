@@ -6,7 +6,8 @@ import { test } from 'node:test'
 import { Ajv } from 'ajv'
 import { parse } from 'yaml'
 import type { Message } from '../src/kernel/types.ts'
-import { open, until } from './helpers.ts'
+import { ALL } from '../src/solver/strategies.ts'
+import { intentsOf, open, until } from './helpers.ts'
 
 const root = new URL('../', import.meta.url)
 if (!existsSync(new URL('vendor/services/crates', root))) execFileSync('git', ['submodule', 'update', '--init', '--checkout', '--depth', '1', 'vendor/services'], { cwd: root })
@@ -48,8 +49,12 @@ const SCHEMAS: [to: RegExp, kind: string, name: string, schema: () => string][] 
 
 test("messages have the shape of CoW's public APIs", async (t) => {
   const { game } = await open(t, 'broken')
-  await until(game, (v) => v.idle)
-  const sent: Message[] = game.timeline.frames.flatMap((f) => f.tick?.sent ?? [])
+  const sent: Message[] = []
+  const collect = async () => { await until(game, (v) => v.idle, 300); sent.push(...game.timeline.frames.flatMap((f) => f.tick?.sent ?? [])) }
+  await collect()
+  await game.start('free')
+  await game.act('intents', { intents: intentsOf('market', game), strategies: ALL })
+  await collect()
   const problems: string[] = []
   for (const [to, kind, name, schema] of SCHEMAS) {
     const found = sent.filter((m) => to.test(m.to) && m.kind === kind && m.name === name)

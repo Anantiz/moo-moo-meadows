@@ -5,14 +5,18 @@ import { extname } from 'node:path'
 import { decodeFunctionResult, encodeFunctionData, type Hex } from 'viem'
 import { BUILDINGS, CHAIN, ROAD } from './atlas.ts'
 import { card, detail, line, readable } from './console.ts'
-import { ACCOUNTS, ALLOWLIST, LABELS, SETTLEMENT, TOKENS, USDC, WETH } from './chain/addresses.ts'
+import { ACCOUNTS, ALLOWLIST, LABELS, POOLS, SETTLEMENT, TOKENS, TRADERS, USDC, WETH, type Trader } from './chain/addresses.ts'
 import { allowlistAbi } from './chain/evm.ts'
 import { diff, fingerprint } from './kernel/kernel.ts'
 import { Timeline } from './kernel/timeline.ts'
 import type { Message } from './kernel/types.ts'
 import type { ChainState } from './services/chain.ts'
-import { BEHAVIOURS, type Pool } from './services/solvers.ts'
-import { idle, scoreboard, steps } from './story.ts'
+import { NATIVE_PRICES } from './services/autopilot.ts'
+import { PROTOCOL_FEE_BPS, SOLVER_NAMES, SOLVERS, TWO_SOLVERS, type Solver } from './services/common.ts'
+import { BEHAVIOURS, type HouseState } from './services/solvers.ts'
+import type { Intent } from './services/users.ts'
+import { ALL, think, type Strategy } from './solver/strategies.ts'
+import { basket, idle, scoreboard, steps } from './story.ts'
 import { createSetup, type Setup } from './world.ts'
 
 const ONE_WETH = (10n ** 18n).toString()
@@ -22,6 +26,28 @@ const STORIES: Record<string, Act[]> = {
   normal: [buy],
   broken: [['driver-bramble', 'set behaviour', { behaviour: 'overpromise' }], buy],
   free: [],
+}
+
+/** The scripted trades are a duel. In the open meadow the house solver takes part as well. */
+const SOLVERS_IN: Record<string, Solver[]> = { free: [...SOLVERS] }
+const MOST_INTENTS = 8
+
+/** Reads what the intent board sends. It comes from a browser, so nothing in it is taken for granted. */
+function readIntents(body: any): Intent[] {
+  const list = body.intents
+  if (!Array.isArray(list) || !list.length) throw new Error('there is no intent yet')
+  if (list.length > MOST_INTENTS) throw new Error(`at most ${MOST_INTENTS} intents at once`)
+  return list.map(({ trader, sellToken, buyToken, sellAmount, buyAmount, validFor }) => {
+    if (!Object.hasOwn(TRADERS, trader)) throw new Error('nobody by that name lives here')
+    if (!Object.hasOwn(TOKENS, sellToken) || !Object.hasOwn(TOKENS, buyToken) || sellToken === buyToken) throw new Error('an intent needs two different tokens')
+    if (![sellAmount, buyAmount].every((x) => typeof x === 'string' && /^[1-9]\d{0,30}$/.test(x))) throw new Error('the amounts must be more than zero')
+    if (!Number.isInteger(validFor) || validFor < 30 || validFor > 86_400) throw new Error('an intent is good for 30 seconds to one day')
+    return { trader, sellToken, buyToken, sellAmount, buyAmount, validFor }
+  })
+}
+function readStrategies(body: any): Strategy[] {
+  if (!Array.isArray(body.strategies) || !body.strategies.every((s: any) => ALL.includes(s))) throw new Error('unknown strategy')
+  return ALL.filter((s) => body.strategies.includes(s))
 }
 
 /** How many ticks to look ahead for the next major step. An empty accounting week takes about ten. */
@@ -36,7 +62,7 @@ export class Game {
   async start(story: string) {
     if (!(story in STORIES)) throw new Error('no such story')
     this.story = story
-    this.timeline = new Timeline(this.setup.kernel, this.setup.genesis)
+    this.timeline = new Timeline(this.setup.kernel, this.setup.startWith(SOLVERS_IN[story] ?? TWO_SOLVERS))
     for (const act of STORIES[story]!) await this.timeline.act(...act)
     this.timeline.cursor = 0
     return this.view()
@@ -51,8 +77,27 @@ export class Game {
     } else if (kind === 'behaviour') {
       if (!(body.behaviour in BEHAVIOURS)) throw new Error('unknown behaviour')
       await this.timeline.act('driver-bramble', 'set behaviour', { behaviour: body.behaviour })
+    } else if (kind === 'intents') {
+      const [intents, strategies] = [readIntents(body), readStrategies(body)]
+      const { world } = this.timeline.current
+      const now = (world.services['engine-buttercup'] as HouseState).strategies
+      if (now.join() !== strategies.join()) await this.timeline.act('engine-buttercup', 'set strategies', { strategies })
+      await this.timeline.act('cowswap', 'place intents', { intents })
     } else throw new Error('unknown lever')
     return this.view()
+  }
+
+  /** What Buttercup would make of these intents if they were the next auction. Changes nothing. */
+  async preview(body: any) {
+    const intents = readIntents(body)
+    const { world } = this.timeline.current
+    const pools = (await this.setup.readPools(world)).map((p) => ({ ...p, id: p.address }))
+    const orders = intents.map((i, n) => ({ ...i, uid: String(n) }))
+    const short = intents.flatMap((i, n) => {
+      const spent = intents.slice(0, n + 1).filter((x) => x.trader === i.trader && x.sellToken === i.sellToken).reduce((s, x) => s + BigInt(x.sellAmount), 0n)
+      return spent > BigInt(world.services.wallet.accounts[i.trader].balances[i.sellToken]) ? [n] : []
+    })
+    return { ideas: think({ orders, pools, reference: NATIVE_PRICES, feeBps: PROTOCOL_FEE_BPS }, readStrategies(body)), /** Intents their owner cannot pay for. */ short }
   }
 
   async move(to: string) {
@@ -97,9 +142,12 @@ export class Game {
     const before = cursor > 0 ? frames[cursor - 1]!.world : null
     const chain = world.services.chain as ChainState
     const faces = Object.fromEntries([...this.setup.services].map(([id, s]) => [id, s.face(world.services[id], world.now)]))
+    const sent = basket(world)
     return {
       story: this.story, cursor, last: frames.length - 1, now: world.now, block: chain.height, fingerprint: fingerprint(world),
-      steps: steps(frames), road: ROAD,
+      steps: steps(frames),
+      // Whoever names a minimum has no need to ask for a price.
+      road: sent?.named ? ROAD.filter((title) => title !== 'Solvers answer with a price') : ROAD,
       tick: tick && {
         ...tick, message: light(tick.message), sent: tick.sent.map(light),
         changes: diff(before!.services[tick.service], world.services[tick.service]),
@@ -110,11 +158,14 @@ export class Game {
       },
       log: cursor ? this.log(cursor).lines : [],
       queue: world.queue.map(light),
-      faces: { ...faces, ...this.contractFaces(world.services) },
+      faces: { ...faces, ...this.contractFaces(world.services), ...sleeping(world.services.autopilot.drivers) },
       blocks: chain.blocks.slice(-8).map((b) => ({ number: b.number, transactions: b.transactions.map((t) => ({ method: t.method, ok: t.status === 'success' })) })),
       building: chain.building !== null,
       waiting: [...(chain.building?.transactions ?? []), ...chain.mempool].map((t) => t.method),
-      scoreboard: scoreboard(world),
+      scoreboard: scoreboard(world), basket: sent,
+      house: { awake: world.services.autopilot.drivers.includes('buttercup') as boolean, strategies: world.services['engine-buttercup'].strategies as Strategy[] },
+      purses: Object.fromEntries((Object.keys(TRADERS) as Trader[]).map((t) => [t, world.services.wallet.accounts[t].balances])) as Record<Trader, Record<string, string>>,
+      prices: NATIVE_PRICES,
       behaviour: world.services['driver-bramble'].behaviour as string,
       behaviours: BEHAVIOURS as Record<string, string>,
       tokens: Object.fromEntries(Object.entries(TOKENS).map(([address, t]) => [t.symbol, { address, decimals: t.decimals }])),
@@ -143,12 +194,13 @@ export class Game {
     const txs = chain.blocks.flatMap((b) => b.transactions).concat(chain.building?.transactions ?? [])
     const settles = txs.filter((t) => t.to === SETTLEMENT)
     const last = settles.at(-1)
-    const removed = txs.filter((t) => t.to === ALLOWLIST).length
+    const removed = new Set(txs.filter((t) => t.to === ALLOWLIST).flatMap((t) => t.logs).filter((l) => l.event === 'SolverRemoved').map((l) => LABELS[l.args.solver]!))
+    const swaps = txs.flatMap((t) => t.logs).filter((l) => l.event === 'Swap').length
     return {
       settlement: { doing: !last ? 'no settlement yet' : last.status === 'success' ? 'accepted the last one' : 'refused the last one', facts: [['accepted', String(settles.filter((t) => t.status === 'success').length)], ['refused', String(settles.filter((t) => t.status !== 'success').length)], ...(last?.revertReason ? [['because', last.revertReason]] : [])] },
       relayer: { doing: settles.some((t) => t.status === 'success') ? 'moved your tokens' : 'waiting', facts: [] },
-      allowlist: { doing: removed ? 'Bramble was removed' : '2 approved solvers', facts: [['Daisy', 'approved'], ['Bramble', removed ? 'removed' : 'approved']] },
-      pools: { doing: '2 pools', facts: [] },
+      allowlist: { doing: removed.size ? `${[...removed].join(', ')} was removed` : `${SOLVERS.length} approved solvers`, facts: SOLVERS.map((x) => [SOLVER_NAMES[x], removed.has(SOLVER_NAMES[x]) ? 'removed' : 'approved']) },
+      pools: { doing: swaps ? `${POOLS.length} pools, ${swaps} swap${swaps > 1 ? 's' : ''} so far` : `${POOLS.length} pools`, facts: POOLS.slice(0, 5).map((p) => [p.name, p.tokens.map((t) => TOKENS[t]!.symbol).join(' / ')]) },
     }
   }
 
@@ -184,13 +236,16 @@ export class Game {
     if (id === 'settlement') return { address: SETTLEMENT, transactions: transactions.filter((t) => t.to === SETTLEMENT), waiting: chain.mempool.filter((t) => t.to === SETTLEMENT) }
     if (id === 'allowlist') {
       const solvers: Record<string, any> = {}
-      for (const s of ['daisy', 'bramble'] as const) {
+      for (const s of SOLVERS) {
         const { data } = await this.setup.read(world, { to: ALLOWLIST, data: encodeFunctionData({ abi: allowlistAbi, functionName: 'isSolver', args: [ACCOUNTS[s].address] }) })
         solvers[ACCOUNTS[s].address.toLowerCase()] = { isSolver: decodeFunctionResult({ abi: allowlistAbi, functionName: 'isSolver', data: data as Hex }) }
       }
       return { address: ALLOWLIST, solvers, transactions: transactions.filter((t) => t.to === ALLOWLIST), waiting: chain.mempool.filter((t) => t.to === ALLOWLIST) }
     }
-    if (id === 'pools') return { pools: await this.setup.readPools(world) as Pool[] }
+    if (id === 'pools') {
+      const swaps = transactions.flatMap((t) => t.logs.filter((l) => l.event === 'Swap').map((l) => ({ block: t.block, pool: l.address, ...l.args })))
+      return { pools: (await this.setup.readPools(world)).map((p) => ({ ...p, swaps: swaps.filter((s) => s.pool === p.address).map(({ pool, ...rest }) => rest) })) }
+    }
     if (id === 'relayer') {
       const address = Object.keys(LABELS).find((a) => LABELS[a] === 'Vault relayer')!
       return { address, transfers: transactions.flatMap((t) => t.trace.filter((c) => c.from === address).map((c) => ({ block: t.block, to: c.to, input: c.input, ok: c.ok }))) }
@@ -198,6 +253,9 @@ export class Game {
     return chain
   }
 }
+
+/** Buttercup stands on the map in every story, but only some ask it for bids. */
+const sleeping = (drivers: Solver[]) => (drivers.includes('buttercup') ? {} : Object.fromEntries(['driver-buttercup', 'engine-buttercup'].map((id) => [id, { doing: 'asleep in this story', facts: [] as [string, string][] }])))
 
 /** Bodies are fetched when a building is opened. The map only needs the envelope. */
 const light = ({ body, ...rest }: Message) => rest
@@ -233,6 +291,7 @@ export async function serve(port: number) {
     if (path === '/api/move') return game.move(String(body.to))
     if (path === '/api/story') return game.start(String(body.story))
     if (path === '/api/act') return game.act(String(body.kind), body)
+    if (path === '/api/preview') return game.preview(body)
     if (path.startsWith('/api/log/')) return game.log(Number(path.slice('/api/log/'.length)))
     if (path.startsWith('/api/tick/')) return game.detail(Number(path.slice('/api/tick/'.length)))
     if (path.startsWith('/api/inspect/')) return game.inspect(path.slice('/api/inspect/'.length))

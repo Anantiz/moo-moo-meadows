@@ -42,10 +42,10 @@ const absent = (id: string, spot: Spot | { x: number; y: number }, title: string
 export const BUILDINGS: Building[] = [
   b('wallet', 'wallet', [0, 140], {
     title: "User's wallet", home: 'your key', wakes: 'a request to sign', owner: 'other', reality: 'simplified', icon: 'vault',
-    does: 'Holds your tokens and your key. It signs the order. It never sends a transaction in this story.',
-    knows: 'Your balances and what you signed.',
+    does: 'Holds your tokens and your key. It signs the order. It never sends a transaction in this story. Your neighbours Goat, Hen and Duck have one too.',
+    knows: 'The balances and what was signed.',
     blind: 'Who will settle the order, what they bid, and whether they kept their word.',
-    fidelity: 'The signature is a real EIP-712 signature over a real CoW order. The key is a toy key, and it signs without asking you.',
+    fidelity: 'The signature is a real EIP-712 signature over a real CoW order. The keys are toy keys, they sign without asking, and four wallets share one building.',
   }),
   b('cowswap', 'cowswap', [1, 140], {
     title: 'CoW Swap', home: 'cowswap', wakes: 'a click', owner: 'cow', reality: 'simplified', icon: 'screen',
@@ -100,7 +100,7 @@ export const BUILDINGS: Building[] = [
     does: 'Keeps the balances of the exchange pools up to date for the drivers.',
     knows: 'What the pools hold, as of the last block.',
     blind: 'Orders and bids.',
-    fidelity: 'Reads two toy pools and pushes the numbers. The real one indexes Uniswap v3 and is asked by the driver.',
+    fidelity: 'Reads the six toy pools and pushes the numbers. The real one indexes Uniswap v3 and is asked by the driver.',
   }),
   b('engine-bramble', 'engine-bramble', [2, 941], {
     title: "Bramble's engine", home: "the solver's own code", wakes: 'an HTTP call', owner: 'other', reality: 'invented', icon: 'gears',
@@ -117,6 +117,22 @@ export const BUILDINGS: Building[] = [
     fidelity: 'Rewritten. It builds the same settle() call as CoW\'s driver, auction id included. Daisy herself is invented.',
     steps: ['adds pool data', 'tries it out', 'bids what it will pay', 'signs and submits'],
   }),
+
+  { ...b('driver-buttercup', 'driver-buttercup', [3, 1010, 255], {
+    title: "Buttercup's driver", home: 'services/driver', wakes: 'an HTTP call', owner: 'cow', reality: 'simplified', icon: 'furnace',
+    does: 'The same driver as Daisy\'s, with another engine behind it. It turns up to three solutions into transactions and bids on each.',
+    knows: 'Its own solutions, transactions and key.',
+    blind: 'The bids of the others.',
+    fidelity: 'Rewritten, like Daisy\'s. It only takes part in the open meadow; the two scripted trades stay a duel.',
+    steps: ['adds pool data', 'tries it out', 'bids what it will pay', 'signs and submits'],
+  }), x: 1338 },
+  { ...b('engine-buttercup', 'engine-buttercup', [3, 1390], {
+    title: "Buttercup's engine", home: "the solver's own code", wakes: 'an HTTP call', owner: 'other', reality: 'invented', icon: 'gears',
+    does: 'The house solver. It tries every strategy it is allowed to use on every group of orders, and proposes the best set that does not overlap.',
+    knows: 'The auction and the pool balances it was handed.',
+    blind: 'What the other solvers thought of, and whether the pools will still look the same when its transaction lands.',
+    fidelity: 'A small solver written for this world, about 300 lines. Its strategies are real ones. Real solvers know hundreds of pools, private market makers and gas costs, and have a few seconds to think.',
+  }), x: 1338 },
 
   absent('composable', [0, 1215], 'ComposableCoW', 'composable-cow', 'a check', 'radar', 'onchain', 'Holds the rules of programmatic orders such as TWAPs and stop-losses.'),
   absent('trampoline', [1, 1215], 'Hooks trampoline', 'hooks-trampoline', 'a settlement', 'gears', 'onchain', "Runs the extra calls a user attached to an order, away from the settlement contract's privileges."),
@@ -148,7 +164,7 @@ export const BUILDINGS: Building[] = [
     does: 'Give one token for another at a price set by how much of each they hold.',
     knows: 'Their own balances.',
     blind: 'That CoW exists.',
-    fidelity: 'Two toy pools, Clover and Thistle, with the constant-product formula and a 0.3% fee.',
+    fidelity: 'Six toy pools over four tokens, with the constant-product formula of Uniswap v2 and a fixed fee. Their contents are made up, at the prices of an imaginary quiet day.',
   }),
 
   b('validator', 'validator', [0, 1722], {
@@ -218,6 +234,7 @@ export const ZONES = [
   { title: 'B · HELPERS', x: 1287, y: 100, w: 278, h: 830 },
   { title: 'C · PROTOCOL BACKEND', x: 20, y: 378, w: 1208, h: 173 },
   { title: 'D · SOLVERS', x: 337, y: 655, w: 891, h: 430 },
+  { title: 'HOUSE SOLVER', x: 1287, y: 975, w: 278, h: 555 },
   { title: 'E · ON-CHAIN', x: 20, y: 1175, w: 1208, h: 355 },
   { title: 'F · AFTER THE TRADE', x: 20, y: 1682, w: 1208, h: 401 },
 ]
@@ -254,6 +271,11 @@ export const BELTS: Belt[] = [
   belt('pool-indexer', 'driver-bramble', 'pools', [695, 865], [554, 865]),
   belt('driver-daisy', 'settlement', 'signed transaction', [1100, 1055], [1100, 1215]),
   { ...belt('driver-bramble', 'settlement', 'signed transaction', [466, 1055], [466, 1140], [1060, 1140], [1060, 1215]), at: 0.4 },
+  { ...belt('autopilot', 'driver-buttercup', 'auction, bids', [1188, 505], [1240, 505], [1240, 1050], [1338, 1050]), at: 0.42 },
+  { ...belt('orderbook', 'driver-buttercup', 'quote?', [534, 535], [534, 566], [1216, 566], [1216, 1100], [1338, 1100]), at: 0.4 },
+  belt('driver-buttercup', 'engine-buttercup', 'solve', [1426, 1265], [1426, 1390]),
+  { ...belt('pool-indexer', 'driver-buttercup', 'pools', [871, 840], [906, 840], [906, 1070], [1200, 1070], [1200, 1150], [1338, 1150]), at: 0.5 },
+  belt('driver-buttercup', 'settlement', 'signed transaction', [1338, 1235], [1188, 1235]),
   belt('settlement', 'relayer', 'pull tokens', [1012, 1274], [871, 1274]),
   belt('settlement', 'pools', 'swap', [1012, 1452], [871, 1452]),
   belt('settlement', 'allowlist', 'may it settle?', [1012, 1363], [466, 1363], [466, 1393]),
@@ -277,7 +299,7 @@ export const BELTS: Belt[] = [
 
 /** Trips that change belts on the way. */
 const VIA: Record<string, string> = {
-  'chain>driver-daisy': 'settlement', 'chain>driver-bramble': 'settlement',
+  'chain>driver-daisy': 'settlement', 'chain>driver-bramble': 'settlement', 'chain>driver-buttercup': 'settlement',
 }
 
 /** The road between two buildings, or null if the message does not travel. */
