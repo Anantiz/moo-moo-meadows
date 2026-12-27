@@ -11,7 +11,7 @@ WHAT: the game screen
 ## Provides
 - GameMap.show(view, direction, ms) -> ms · one tick or one step, and how long its animation needs
 - Board · drafts of several intents, what each strategy would make of them, and sending them
-- the panels: logs with the other views of a building, scoreboard, caption, levers
+- the panels: left menu (scoreboard, steps, colours), logs with the other views of a building, caption, levers
 
 ## Invariants
 - it holds no world state: reloading the page changes nothing in the world. Drafts on the board are lost

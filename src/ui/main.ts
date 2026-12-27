@@ -6,7 +6,7 @@ import { $, h } from './dom.ts'
 import { Board } from './intents.ts'
 import { GameMap } from './map.ts'
 import { grip } from './grip.ts'
-import { drawCaption, drawClock, drawHead, drawInside, drawScore, titleOf, type Pace, type Tab } from './panels.ts'
+import { drawCaption, drawClock, drawHead, drawInside, drawLegend, drawScore, drawSteps, titleOf, type Pace, type Tab } from './panels.ts'
 import type { Reading } from './tree.ts'
 
 const isAbsent = (id: string) => BUILDINGS.find((b) => b.id === id)?.reality === 'absent'
@@ -41,7 +41,7 @@ async function draw(next: View, direction: -1 | 0 | 1) {
   view = next
   // Played fast, the boxes hurry. Moved by hand, they always take the time to be read.
   animation = map.show(view, direction, playing ? speed() : 3200)
-  drawCaption(view, move); drawScore(view); drawClock(view, pace); drawLevers()
+  drawCaption(view, move); drawSteps(view, move); drawScore(view); drawClock(view, pace); drawLevers()
   $('intents-toggle').hidden = !view.house.awake
   board.update(view)
   document.querySelectorAll('#stories button').forEach((b) => b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.story === view.story)))
@@ -64,7 +64,7 @@ async function drawLog() {
   const absent = !!id && isAbsent(id)
   const logs = !id || (tab === 'logs' && !absent)
   drawHead(id, tab, reading(), { explain: () => setExplaining(!explaining), close: () => open(null), tab: (t) => { tab = t; $('inside').scrollTop = 0; void queue(drawLog) } })
-  if (logs) await drawLogs(view, id, reading(), { to: (n) => move(String(n)), open })
+  if (logs) await drawLogs(view, id, reading(), { open })
   else {
     const inside = await api.inspect(id)
     if (opened !== id) return
@@ -242,6 +242,7 @@ addEventListener('keydown', (e) => {
 })
 
 grip($('grip'))
+drawLegend()
 await document.fonts.ready
 await Promise.all(['400', '500', '600', '700'].map((w) => document.fonts.load(`${w} 12px "Fira Sans"`)).concat(document.fonts.load('400 12px "Fira Mono"'), document.fonts.load('500 12px "Fira Mono"')))
 await queue(async () => draw(await api.view(), 0))

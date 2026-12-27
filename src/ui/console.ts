@@ -23,7 +23,7 @@ const known = new Map<number, Detail>()
 let rows = new Map<string, { row: HTMLElement; made: string }>()
 let shown = ''
 let current: { entries: Entry[]; earlier: number; view: View; read: Reading; id: string | null; on: Go } | null = null
-export interface Go { to: (n: number) => void; open: (id: string) => void }
+export interface Go { open: (id: string) => void }
 
 /** Shows the log of one building, or of everything, up to the current message. The newest is at the bottom. */
 export async function drawLogs(view: View, id: string | null, read: Reading, on: Go) {
@@ -36,18 +36,17 @@ export async function drawLogs(view: View, id: string | null, read: Reading, on:
   const at = `${id} ${view.story} ${view.cursor} ${view.fingerprint}`
   if (at === shown) return
   shown = at
-  toNewest(id)
+  toNewest()
 }
 /** Where the list was put. While the viewer has not scrolled away from there, it follows the newest line. */
 let put = 0
-function toNewest(id: string | null) {
+function toNewest() {
   const list = $('lines')
   const last = [...list.querySelectorAll<HTMLElement>('.entry')].at(-1)
-  // The newest line stands low in the window, with a look at the steps to come below it.
-  list.scrollTop = last ? last.offsetTop + last.offsetHeight - list.clientHeight * (id ? 1 : 0.8) : 0
+  list.scrollTop = last ? last.offsetTop + last.offsetHeight - list.clientHeight + 8 : 0
   put = list.scrollTop
 }
-new ResizeObserver(() => { if (current && Math.abs($('lines').scrollTop - put) < 2) toNewest(current.id) }).observe($('lines'))
+new ResizeObserver(() => { if (current && Math.abs($('lines').scrollTop - put) < 2) toNewest() }).observe($('lines'))
 const keyOf = (e: Entry) => `${e.way} ${e.n} ${e.from} ${e.to} ${e.site} ${e.name}`
 const fetchOpened = () => Promise.all((current?.entries ?? []).filter((e) => e.tick !== null && opened.has(keyOf(e)) && !known.has(e.tick)).map(async (e) => known.set(e.tick!, await api.tick(e.tick!))))
 
@@ -67,17 +66,12 @@ function render() {
     return kept.row
   })
   rows = next
-  const ahead = view.plan.steps.filter((s) => s.n > view.cursor)
-  const total = view.plan.steps.length
   const quiet = (text: string) => h('p', { className: 'quiet' }, text)
   // Rows that did not change stay where they are; only the others are put in.
   sync($('lines'), [
     ...(earlier ? [quiet(`${earlier} older lines are not shown. Go back in time to read them.`)] : []),
     ...list,
     ...(list.length ? [] : [quiet(id ? 'It has not said anything yet.' : 'Nothing has been sent yet. Every message will be written down here, in the colour of the service that gets it.')]),
-    ...(id || !ahead.length ? [] : [h('section', { className: 'ahead' }, h('h3', {}, 'Still to come, if you change nothing'),
-      ...ahead.slice(0, 14).map((s) => h('button', { title: 'Go there', onclick: () => current!.on.to(s.n) }, h('b', {}, String(total - ahead.length + ahead.indexOf(s) + 1)), s.title)),
-      ahead.length > 14 && h('p', {}, view.plan.ends ? `and ${ahead.length - 14} more` : 'and so on, until the order expires'))]),
   ])
 }
 function sync(parent: HTMLElement, wanted: HTMLElement[]) {

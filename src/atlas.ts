@@ -249,8 +249,10 @@ export const CHAIN: Building = {
 /** The train of blocks. */
 export const TRAIN = { y: 1600, left: -45, right: 1565 }
 /** Left of the town is a field where the world's memory is written on the ground. */
-export const LEDGER = { x: -600, w: 505 }
-export const WORLD_BOX = { x: -640, y: 40, w: 2225, h: 2075 }
+export const LEDGER = { x: -690, w: 595 }
+export const WORLD_BOX = { x: -715, y: 40, w: 2300, h: 2075 }
+/** The tables and the zones that every trade goes through. The helpers and the house solver stand to the right. */
+export const TOWN = { x: WORLD_BOX.x, w: 1943 }
 
 type Point = [number, number]
 export interface Belt { a: string; b: string; path: Point[]; label: string; idle?: boolean; /** Where the label stands, 0 to 1. */ at?: number }

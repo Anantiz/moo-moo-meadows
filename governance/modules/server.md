@@ -18,7 +18,7 @@ WHAT: holds the one running game and answers the browser (with src/story.ts, src
 - explain.ts · what every field means
 - atlas.ts · every building: place, owner, what it does, knows and cannot see, and how real it is
 - story.ts · the major steps, the scoreboard, and the rehearsal that counts the steps still to come
-- ledger.ts · balances, queues and rows, written out for the ground of the map
+- ledger.ts · balances, queues and rows, as tables for the map
 
 ## Invariants
 - listens on 127.0.0.1 only and refuses other host names

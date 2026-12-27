@@ -75,7 +75,7 @@ test('the ground shows balances, queues and rows as they are at that moment', as
   const cell = (id: string, row: string, column = 1) => game.view().ledger.find((e) => e.id === id)!.rows.find((r) => r[0] === row)?.[column]
   assert.equal(cell('wallet', 'You'), '5.00')
   await game.move('21')
-  assert.equal(cell('autopilot', 'auction'), '5001, 0 of 2 bids')
+  assert.equal(cell('autopilot', 'bids', 2), 'auction 5001, asked 2')
   await game.move('74')
   assert.equal(cell('wallet', 'You'), '4.00')
   assert.equal(cell('wallet', 'You', 2), '3,997.38')
@@ -84,7 +84,10 @@ test('the ground shows balances, queues and rows as they are at that moment', as
   for (const story of ['broken', 'free']) {
     await game.start(story)
     if (story === 'free') await game.act('intents', { intents: intentsOf('market', game), strategies: ALL })
-    for (let i = 0; i < 110; i++) { await game.move('forward'); assert.doesNotMatch(JSON.stringify(game.view().ledger), /undefined|\[object|NaN|somebody/) }
+    for (let i = 0; i < 110; i++) { await game.move('forward'); 
+      for (const table of game.view().ledger) assert.ok(table.rows.every((r) => r.length === table.columns.length), `${table.title}: a cell for every column`)
+      assert.doesNotMatch(JSON.stringify(game.view().ledger), /undefined|null|\[object|NaN|somebody/)
+    }
   }
 })
 

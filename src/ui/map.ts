@@ -1,5 +1,5 @@
 // The map: a canvas that shows one tick, and the way from one tick to the next.
-import { BELTS, BUILDINGS, CHAIN, LEDGER, route, TRAIN, WORLD_BOX, ZONES, type Building } from '../atlas.ts'
+import { BELTS, BUILDINGS, CHAIN, LEDGER, route, TOWN, TRAIN, WORLD_BOX, ZONES, type Building } from '../atlas.ts'
 import type { View } from './api.ts'
 import { beltBed, bush, FONT, ground, hue, MONO, noise, OWNER, parcel, REALITY, rock, round, shell, zone, type Ctx } from './art.ts'
 
@@ -46,6 +46,7 @@ export class GameMap {
   private view: View | null = null
   private written = new Map<string, string>() // what the ground says, to see what a move changed
   private fresh = new Set<string>()
+  private tables: { id: string; x: number; y: number; w: number; h: number }[] = [] // where they stand, for the mouse
   private readonly canvas: HTMLCanvasElement
   private readonly c: Ctx
   private floor: HTMLCanvasElement | null = null
@@ -128,12 +129,13 @@ export class GameMap {
     const { width, height } = this.size()
     this.cut({ x: WORLD_BOX.x + WORLD_BOX.w / 2, y: WORLD_BOX.y + WORLD_BOX.h / 2, z: Math.min(width / WORLD_BOX.w, height / WORLD_BOX.h) })
   }
-  /** Close enough to read, starting at the top, where a trade starts, over the full width, so that the view
-   *  only ever has to change up and down and the ledger on the left stays in sight. */
+  /** Close enough to read, starting at the top, where a trade starts, with the tables and
+   *  everything a trade needs side by side, so that the view
+   *  only ever has to change up and down and the tables on the left stay in sight. */
   opening() {
     const { width, height } = this.size()
-    const z = Math.min(0.9, width / WORLD_BOX.w)
-    this.cut({ x: WORLD_BOX.x + WORLD_BOX.w / 2, y: WORLD_BOX.y + height / z / 2, z })
+    const z = Math.min(0.9, width / TOWN.w)
+    this.cut({ x: TOWN.x + width / z / 2, y: WORLD_BOX.y + height / z / 2, z })
   }
   focus(id: string, z = Math.max(this.cam.z, 1.45)) {
     const b = HOUSES.get(id)!
@@ -227,7 +229,7 @@ export class GameMap {
   }
   private hit(px: number, py: number): string | null {
     const [x, y] = this.toWorld(px, py)
-    for (const b of HOUSES.values()) if (x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h) return b.id
+    for (const b of [...HOUSES.values(), ...this.tables]) if (x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h) return b.id
     return null
   }
   private controls() {
@@ -282,10 +284,9 @@ export class GameMap {
     const { width, height, dpr } = this.size()
     const s = cam.z * dpr
     c.setTransform(s, 0, 0, s, (width / 2 - cam.x * cam.z) * dpr, (height / 2 - cam.y * cam.z) * dpr)
-    const level = this.detail || (cam.z < 0.42 ? 1 : cam.z < 1.2 ? 2 : 3)
+    const level = this.detail || (cam.z < 0.36 ? 1 : cam.z < 1.2 ? 2 : 3)
     this.words(level)
     this.ledger()
-    this.legend()
     this.drawTrain(now, level)
     const [left, top] = this.toWorld(0, 0)
     const [right, bottom] = this.toWorld(width, height)
@@ -370,71 +371,77 @@ export class GameMap {
 
   /** Notes which lines on the ground say something else than before. */
   private remember(view: View, compare: boolean) {
-    const now = new Map(view.ledger.flatMap((e) => e.rows.flatMap((row, i) => row.map((cell, j): [string, string] => [`${e.id} ${e.rows.length > 1 && row[0] ? row[0] : i} ${j}`, cell]))))
+    const now = new Map(view.ledger.flatMap((t) => t.rows.flatMap((row, i) => row.map((cell, j): [string, string] => [cellKey(t, i, j), cell]))))
     this.fresh = new Set(compare ? [...now].filter(([k, v]) => this.written.get(k) !== v).map(([k]) => k) : [])
     this.written = now
   }
-  /** What the world remembers, painted on the field left of the town, next to the zone it belongs to.
-   *  A value that the last move changed is gold. */
+  /** What the world remembers, as tables on the field left of the town, each next to the zone it
+   *  belongs to. A cell that the last move changed is gold. */
   private ledger() {
     const { c, view, cam } = this
+    this.tables = []
     if (!view || cam.x - this.size().width / cam.z / 2 > LEDGER.x + LEDGER.w) return
     c.textBaseline = 'middle'
     // Letters grow when the map is far away, as long as everything still fits.
-    const lines = view.ledger.reduce((n, e) => n + e.rows.length + (e.head ? 1 : 0) + 1.9, 0)
-    const size = Math.min(this.px(13, 10), 18.5, (WORLD_BOX.h - 90) / lines / 1.42)
-    const step = size * 1.42
+    const ROW = 1.6
+    const lines = view.ledger.reduce((n, t) => n + Math.max(1, t.rows.length) + (t.older ? 1 : 0) + 2.9, 0)
+    const size = Math.min(this.px(13.5, 10), 25, (WORLD_BOX.h - 90) / lines / ROW)
+    const pitch = size * ROW
+    const pad = size * 0.45
+    const { x: left, w } = LEDGER
     let y = 0
-    for (const zone of ZONES) {
-      const entries = view.ledger.filter((e) => zone.title.startsWith(`${e.zone} `))
-      if (!entries.length) continue
-      y = Math.max(y, zone.y)
-      for (const e of entries) {
-        c.fillStyle = hue(e.id); round(c, LEDGER.x, y - size * 0.6, 5, size * 1.2, 2); c.fill()
-        c.textAlign = 'left'; c.font = `600 ${size * 1.08}px ${FONT}`; c.fillStyle = PAPER
-        c.fillText(e.title, LEDGER.x + 14, y)
-        y += step * 1.05
-        c.font = `400 ${size}px ${MONO}`
-        const all = e.head ? [e.head, ...e.rows] : e.rows
-        const columns = Math.max(...all.map((r) => r.length))
-        const widths = Array.from({ length: columns }, (_, j) => Math.max(...all.filter((r) => r.length > 1).map((r) => c.measureText(r[j] ?? '').width), 0))
-        const wide = widths.reduce((s, w) => s + w, 0)
-        const gap = Math.max(size * 0.8, Math.min(size * 1.6, (LEDGER.w - 14 - wide) / Math.max(1, columns - 1)))
-        all.forEach((row, r) => {
-          const i = e.head ? r - 1 : r
-          let x = LEDGER.x + 14
-          row.forEach((cell, j) => {
-            const key = `${e.id} ${e.rows.length > 1 && row[0] ? row[0] : i} ${j}`
-            const figure = !!e.head && j > 0
-            c.fillStyle = i < 0 ? 'rgba(243,239,220,.62)' : j && this.fresh.has(key) ? GOLD : j ? PAPER : 'rgba(243,239,220,.78)'
-            c.textAlign = figure ? 'right' : 'left'
-            c.fillText(j === row.length - 1 && !figure ? clip(c, cell, LEDGER.x + LEDGER.w - x) : cell, figure ? x + widths[j]! : x, y)
-            x += widths[j]! + gap
-          })
-          y += step
-        })
-        y += step * 0.85
+    for (const zone of ZONES) for (const [n, t] of view.ledger.filter((t) => zone.title.startsWith(`${t.zone} `)).entries()) {
+      if (!n) y = Math.max(y, zone.y - 16)
+      const body = Math.max(1, t.rows.length) + (t.older ? 1 : 0)
+      const h = pitch * (body + 2)
+      this.tables.push({ id: t.id, x: left, y, w, h })
+      // The frame, the name of the table, and the row with the names of the columns.
+      c.fillStyle = 'rgba(0,0,0,.35)'; round(c, left + 4, y + 5, w, h, 6); c.fill()
+      c.fillStyle = '#14171c'; round(c, left, y, w, h, 6); c.fill()
+      c.save(); round(c, left, y, w, h, 6); c.clip()
+      c.fillStyle = hue(t.id); c.fillRect(left, y, w, pitch)
+      c.fillStyle = '#2b313b'; c.fillRect(left, y + pitch, w, pitch)
+      for (let i = 1; i < body; i += 2) { c.fillStyle = '#1c2027'; c.fillRect(left, y + pitch * (i + 2), w, pitch) }
+      c.textAlign = 'left'; c.fillStyle = '#14171c'; c.font = `700 ${size * 1.05}px ${FONT}`
+      c.fillText(clip(c, t.title, w - pad * 2), left + pad, y + pitch * 0.54)
+
+      // Every column gets what its widest cell needs, and an equal share of what is left.
+      const figure = t.columns.map((_, j) => t.rows.some((r) => r[j]) && t.rows.every((r) => /^[\d.,]*$/.test(r[j]!)))
+      c.font = `500 ${size}px ${MONO}`
+      const need = t.columns.map((name, j) => Math.max(...[name, ...t.rows.map((r) => r[j]!)].map((x) => c.measureText(x).width)) + pad * 2)
+      const total = need.reduce((s, x) => s + x, 0)
+      const widths = need.map((x) => (total > w ? (x * w) / total : x + (w - total) / need.length))
+      // A table that is too wide gets smaller letters. Cutting off a number would be worse.
+      if (total > w) c.font = `500 ${(size * w) / total}px ${MONO}`
+      const cell = (text: string, j: number, x: number, row: number, color: string) => {
+        c.fillStyle = color
+        c.textAlign = figure[j] ? 'right' : 'left'
+        c.fillText(clip(c, text, widths[j]! - pad), figure[j] ? x + widths[j]! - pad : x + pad, y + pitch * (row + 0.54))
       }
+      let x = left
+      t.columns.forEach((name, j) => {
+        cell(name, j, x, 1, '#9fb0c6')
+        t.rows.forEach((r, i) => {
+          const changed = r[j] !== '' && this.fresh.has(cellKey(t, i, j))
+          if (changed) { c.fillStyle = 'rgba(255,210,74,.2)'; c.fillRect(x, y + pitch * (i + 2), widths[j]!, pitch) }
+          cell(r[j]!, j, x, i + 2, changed ? GOLD : '#e6ebf2')
+        })
+        x += widths[j]!
+      })
+      c.textAlign = 'left'; c.fillStyle = '#7f8ca0'
+      if (!t.rows.length) c.fillText('(0 rows)', left + pad, y + pitch * 2.54)
+      if (t.older) c.fillText(`(${t.older} older ${t.older > 1 ? 'rows' : 'row'})`, left + pad, y + pitch * (t.rows.length + 2.54))
+      // The grid.
+      c.strokeStyle = '#39414e'; c.lineWidth = Math.max(1, 0.8 / cam.z)
+      c.beginPath()
+      for (let i = 1; i < body + 2; i++) { c.moveTo(left, y + pitch * i); c.lineTo(left + w, y + pitch * i) }
+      if (t.rows.length) { x = left; for (const width of widths.slice(0, -1)) { x += width; c.moveTo(x, y + pitch); c.lineTo(x, y + pitch * (t.rows.length + 2)) } }
+      c.stroke()
+      c.restore()
+      const chosen = this.selected === t.id
+      c.strokeStyle = chosen ? '#fff' : '#566173'; c.lineWidth = (chosen ? 2.5 : 1) / cam.z; round(c, left, y, w, h, 6); c.stroke()
+      y += h + pitch * 0.9
     }
-  }
-  /** What the colours mean, painted on the free ground at the bottom right. */
-  private legend() {
-    const { c } = this
-    const size = Math.min(this.px(12, 9), 17)
-    let y = 1705
-    const x = 1262
-    c.textBaseline = 'middle'; c.textAlign = 'left'
-    const title = (text: string) => { c.font = `600 ${size * 1.08}px ${FONT}`; c.fillStyle = PAPER; c.fillText(text, x, y); y += size * 1.6 }
-    const row = (color: string, text: string, dot: boolean) => {
-      c.fillStyle = color
-      if (dot) { c.beginPath(); c.arc(x + 7, y, 5, 0, 7); c.fill() } else c.fillRect(x, y - 5, 14, 10)
-      c.font = `400 ${size}px ${FONT}`; c.fillStyle = PAPER; c.fillText(clip(c, text, WORLD_BOX.x + WORLD_BOX.w - x - 30), x + 22, y); y += size * 1.5
-    }
-    title('Colours of the buildings')
-    row(OWNER.cow.main, 'CoW, public code', false); row(OWNER['cow-private'].main, 'CoW, private code', false); row(OWNER.other.main, 'not CoW', false); row(OWNER.onchain.main, 'contract on-chain', false)
-    y += size
-    title('How real is it here?')
-    row(REALITY.real.color, "real: CoW's own code runs", true); row(REALITY.simplified.color, 'simplified: rewritten, same messages', true); row(REALITY.invented.color, 'invented: made up for this world', true)
   }
 
   private house(b: Building, now: number, level: number) {
@@ -482,7 +489,7 @@ export class GameMap {
     if (!absent) { c.fillStyle = hue(b.id); round(c, b.x + 5, base - Math.max(51, height), 5, Math.max(51, height), 2); c.fill() } // its colour in the logs
     if (b.steps && level > 1) {
       const pitch = Math.min(b.h > 300 ? 32 : 24, (b.h - 92 - Math.max(51, height)) / b.steps.length)
-      b.steps.forEach((step, i) => {
+      if (pitch > this.px(11.5, 9) * 0.95) b.steps.forEach((step, i) => {
         const y = b.y + 80 + i * pitch
         c.fillStyle = '#211f1a'; round(c, b.x + 15, y, b.w - 30, pitch - 5, 3); c.fill()
         c.fillStyle = o.light; c.fillRect(b.x + 19, y + 3, 3, pitch - 11)
@@ -661,7 +668,8 @@ export class GameMap {
   }
 }
 
-const boxOf = (id: string) => (id === 'chain' ? { x: 1050, y: TRAIN.y - 30, w: 300, h: 60 } : HOUSES.get(id)!)
+const cellKey = (t: View['ledger'][number], i: number, j: number) => `${t.id} ${new Set(t.rows.map((r) => r[0])).size === t.rows.length ? t.rows[i]![0] : i} ${j}`
+const boxOf = (id: string) => (id === 'chain' ? { x: 1050, y: TRAIN.y - 30, w: 140, h: 60 } : HOUSES.get(id)!)
 const label = (m: Mail) => (m.kind === 'reply' ? `answer ${m.status ?? ''}`.trim() : m.name)
 const houseOf = (m: Mail) => (HOUSES.has(m.site ?? '') ? m.site! : m.to)
 const roadOf = (m: Mail) => (m.from === m.to ? null : route(m.from, m.to, m.site))
@@ -706,7 +714,7 @@ function paintFloor(scale: number, w: number, h: number, left: number, top: numb
   ground(c, WORLD_BOX)
   const r = noise(42)
   const free = (x: number, y: number) => !ZONES.some((z) => x > z.x - 30 && x < z.x + z.w + 30 && y > z.y - 30 && y < z.y + z.h + 30)
-    && Math.abs(y - TRAIN.y) > 45 && !(x < LEDGER.x + LEDGER.w + 40) && !(x > 1235 && y > 1660) && !BELTS.some((b) => b.path.slice(1).some(([bx, by], i) => { const [ax, ay] = b.path[i]!; return x > Math.min(ax, bx) - 34 && x < Math.max(ax, bx) + 34 && y > Math.min(ay, by) - 34 && y < Math.max(ay, by) + 34 }))
+    && Math.abs(y - TRAIN.y) > 45 && !(x < LEDGER.x + LEDGER.w + 40) && !BELTS.some((b) => b.path.slice(1).some(([bx, by], i) => { const [ax, ay] = b.path[i]!; return x > Math.min(ax, bx) - 34 && x < Math.max(ax, bx) + 34 && y > Math.min(ay, by) - 34 && y < Math.max(ay, by) + 34 }))
   for (let i = 0; i < 330; i++) {
     const [x, y, s] = [WORLD_BOX.x + r() * WORLD_BOX.w, WORLD_BOX.y + r() * WORLD_BOX.h, r()]
     if (free(x, y)) s > 0.82 ? rock(c, x, y, 7 + s * 6) : bush(c, x, y, 14 + s * 20)

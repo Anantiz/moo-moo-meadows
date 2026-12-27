@@ -46,8 +46,9 @@ colour, with the major steps in between. Click a service for its log alone. Clic
 request, the answer, the calls between contracts, and the file and line in CoW's repositories that
 does the same job.
 
-On the ground left of the town stands what the world remembers: balances, queues, rows, pools. What
-the last move changed is gold.
+The menu on the left keeps score and lists every step, behind you and ahead; click one to go there.
+On the map, left of the town, tables show what the world remembers: balances, queues, rows, pools. What
+the last move changed is gold, and a click on a table opens the logs of its service.
 
 ## Work on it
 
