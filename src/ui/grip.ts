@@ -5,8 +5,8 @@ const MOST = 200
 const USUAL = 120
 /** The padding and the scroll bar, in pixels. */
 const MARGIN = 44
-/** The map always keeps this much. */
-const MAP = 620
+/** The left menu and the map always keep this much. */
+const MAP = 680
 
 export function grip(edge: HTMLElement) {
   const ruler = document.createElement('span')

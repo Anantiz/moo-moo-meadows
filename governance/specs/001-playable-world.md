@@ -13,7 +13,8 @@ spec: 001-playable-world
 - explanations of every field on request, with links into CoW's documentation and to the real code
 - a calm camera, boxes that can be read, and steps in two sizes
 - full-height logs on the right, of everything or of one service, in a width the viewer chooses
-- what the world remembers, written on the map itself
+- a menu on the left with the score and the steps, separate from the logs
+- what the world remembers, as database-like tables on the map itself
 
 ## Sources
 - Anantiz, 2026-12-27, chat: "Build a playable simulation of the CoW Protocol ecosystem that runs on
@@ -56,6 +57,10 @@ spec: 001-playable-world
   to Docker-compose logs when you think about it."
 - Anantiz, 2026-12-27, chat: "on the Map (not an UI item)  on the Left-side, you write the "Stateful"
   state of stuff, like Wallets Balances, or Autopilot Queues etc... So it's not invasive and not bloated"
+- Anantiz, 2026-12-27, chat: "previously there was a menu on the left of the screen, I liked it that
+  way" and "I want them to both exist separately."
+- Anantiz, 2026-12-27, chat: "make it Data-base like in terms of rendering. Don't make it just be white
+  text on that mud background, have it be rows/cols"
 
 ## Implications
 - major and minor steps ⇒ a service says itself which of its ticks matter. The viewer moves by step or

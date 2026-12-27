@@ -3,7 +3,7 @@ import { BUILDINGS, CHAIN } from '../atlas.ts'
 import { explainFact } from '../explain.ts'
 import { homeOf, linkTo, realOf } from '../real.ts'
 import type { Inside, View } from './api.ts'
-import { hue, REALITY } from './art.ts'
+import { hue, OWNER, REALITY } from './art.ts'
 import { change, docLink, link, placeLink } from './console.ts'
 import { $, h } from './dom.ts'
 import { drawBasket, notebook } from './intents.ts'
@@ -12,6 +12,24 @@ import { fieldsOf, tree, type Reading } from './tree.ts'
 const HOUSES = new Map([...BUILDINGS, CHAIN].map((b) => [b.id, b]))
 export const titleOf = (id: string) => HOUSES.get(id)?.title ?? id
 const time = (ms: number) => new Date(ms).toISOString().slice(11, 23)
+
+/** The left menu: every step of the story, those behind you, the one you are at, and those to come. */
+export function drawSteps(view: View, go: (to: string) => void) {
+  const { plan, cursor } = view
+  const now = plan.steps.findLast((s) => s.n <= cursor)
+  const to = plan.ends ? plan.steps.length : plan.steps.indexOf(now!) + 13 // without an end, the next dozen will do
+  $('steps').replaceChildren(
+    ...plan.steps.slice(0, to).map((s, i) => {
+      const messages = s.n - (plan.steps[i - 1]?.n ?? 0)
+      return h('li', {}, h('button', { className: s === now ? 'now' : s.n < cursor ? 'past' : 'ahead', onclick: () => go(String(s.n)) },
+        h('i', {}, String(i + 1)), h('span', {}, s.title), h('small', {}, messages > 1 ? `${messages} messages` : '')))
+    }),
+    ...(plan.ends ? [] : [h('li', { className: 'on' }, 'and so on, until the order expires')]),
+  )
+  if (!plan.steps.length) $('steps').replaceChildren(h('li', { className: 'on' }, 'Nothing is planned yet. Place an order.'))
+  const at = $('steps').querySelector<HTMLElement>('.now')
+  if (at) $('more').scrollTop = Math.max(0, at.offsetTop - $('more').offsetTop - $('more').clientHeight / 2 + 12)
+}
 
 export function drawScore(view: View) {
   if (view.basket?.named) return drawBasket(view)
@@ -32,6 +50,16 @@ export function drawScore(view: View) {
         ...(s.contract && !s.contract.accepted ? [] : row('Circuit breaker', s.breaker === 'checking' ? 'checking' : s.breaker && stamp(s.breaker === 'valid', s.breaker === 'valid' ? 'AGREES' : 'OBJECTS')))] : []),
     ),
     ...(s.summary ? [h('p', { className: 'summary' }, s.summary)] : []),
+  )
+}
+
+export function drawLegend() {
+  const line = (color: string, text: string, dot = false) => h('div', {}, h('b', { className: dot ? 'dot' : '', style: `background:${color}` }), text)
+  $('legend').replaceChildren(
+    h('h2', {}, 'Colours'),
+    line(OWNER.cow.main, 'CoW, public code'), line(OWNER['cow-private'].main, 'CoW, private code'), line(OWNER.other.main, 'not CoW'), line(OWNER.onchain.main, 'contract on-chain'),
+    h('h2', { style: 'margin-top:10px' }, 'How real is it here?'),
+    line(REALITY.real.color, "real: CoW's own code runs", true), line(REALITY.simplified.color, 'simplified: rewritten, same messages', true), line(REALITY.invented.color, 'invented: made up for this world', true),
   )
 }
 
