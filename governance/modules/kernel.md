@@ -14,6 +14,7 @@ WHAT: delivers one message per tick and keeps every past world
 - Timeline.forward() / back() / act() · the present, and the past it can return to
 - fingerprint(World) -> 16 hex digits · diff(before, after) -> changes
 - the vocabulary of services: Message, Context, Service, Face
+- Context.milestone(title) · the service says that this tick is a major step
 
 ## Invariants
 - a world is plain JSON and is never modified once it exists

@@ -9,6 +9,9 @@ spec: 001-playable-world
 - realism only where it helps understanding; always visible what is real, simplified or invented
 - runs on a NixOS laptop with Firefox from one command; nothing hosted, no accounts, no keys
 - first delivery: the smallest version worth opening
+- a console that names the service, module, endpoint and request behind everything, as in reality
+- explanations of every field on request, with links into CoW's documentation and to the real code
+- a calm camera, boxes that can be read, and steps in two sizes
 
 ## Sources
 - Anantiz, 2026-12-27, chat: "Build a playable simulation of the CoW Protocol ecosystem that runs on
@@ -33,8 +36,22 @@ spec: 001-playable-world
   trade, one broken promise, stepping forward and back, and at least one service that can be opened."
 - Anantiz, 2026-12-27, chat: "Ask Anantiz when a choice changes what the user experiences or would be
   expensive to undo. Decide the rest and record why."
+- Anantiz, 2026-12-27, chat: "Could you develop much more the Bottom-right Console thingy ? Naming
+  what service/modules/endpoints/request where done in details, the closest possible to reality ?"
+- Anantiz, 2026-12-27, chat: "have a checkbox that goes "explanation" that explains what every fields
+  are. and Higheky link to the Real CoW Doc online and explain what to look for in the real doc."
+- Anantiz, 2026-12-27, chat: "Also the camera give motion sickness kinda and the Moving boxes are too
+  fast/neat to read what they have actually, a behavior that goes "Appears, pause a bit, moves fast,
+  stops a bit, dissapear" would help."
+- Anantiz, 2026-12-27, chat: "Also: "1955" steps. That's absurdly huge. I suggest to sort steps in
+  "major" and "minors". And make the controls use either-or."
+- Anantiz, 2026-12-27, chat: "And for "real code" it would be nice to add a path for the module in the
+  git repo of the real thing."
 
 ## Implications
+- major and minor steps ⇒ a service says itself which of its ticks matter. The viewer moves by step or
+  by message; the world only knows messages.
+- links to real code ⇒ every file is pinned to a commit with its line, and a test looks the lines up.
 - exact undo + same states every time ⇒ one queue of messages with simulated arrival times. No
   service may read a clock, a random number, or another service's state.
 - undo of the chain ⇒ the EVM must be able to run from any past state, not only the latest.
