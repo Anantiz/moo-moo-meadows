@@ -1,7 +1,7 @@
 // The map: a canvas that shows one tick, and the way from one tick to the next.
 import { BELTS, BUILDINGS, CHAIN, route, TRAIN, WORLD_BOX, ZONES, type Building } from '../atlas.ts'
 import type { View } from './api.ts'
-import { beltBed, bush, FONT, ground, ITEM, MONO, noise, OWNER, parcel, REALITY, rock, round, shell, zone, type Ctx } from './art.ts'
+import { beltBed, bush, FONT, ground, MONO, noise, OWNER, parcel, REALITY, rock, round, shell, zone, type Ctx } from './art.ts'
 
 type Point = [number, number]
 interface Camera { x: number; y: number; z: number }
@@ -513,10 +513,6 @@ function paintFloor(scale: number, w: number, h: number, left: number, top: numb
   for (const b of BELTS) beltBed(c, b.path, !!b.idle)
   for (const b of LIVE) shell(c, b)
   for (const b of BUILDINGS) if (b.reality === 'absent') { c.globalAlpha = 0.6; shell(c, b); c.globalAlpha = 1 }
-  // Crates of ore, because every factory has some.
-  for (const [cx, cy, color] of [[1400, 1000, ITEM.reply!], [1430, 1230, ITEM.sql!]] as const) {
-    for (let i = 0; i < 70; i++) { c.fillStyle = color; c.globalAlpha = 0.55 + r() * 0.4; c.beginPath(); c.arc(cx + (r() - 0.5) * 120, cy + (r() - 0.5) * 80, 3 + r() * 3, 0, 7); c.fill() }
-  }
   c.globalAlpha = 1
   return canvas
 }

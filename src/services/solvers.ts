@@ -9,7 +9,7 @@ import { serializeTransaction } from 'viem'
 import { ACCOUNTS, CHAIN_ID, COW, LABELS, POOL_A, POOL_B, POOLS, SETTLEMENT, TOKENS } from '../chain/addresses.ts'
 import { poolAbi } from '../chain/evm.ts'
 import { envelope, type Context, type Envelope, type Service } from '../kernel/types.ts'
-import { ALL, MOST_SOLUTIONS, poolGives, STRATEGIES, think, type Idea, type PoolData, type Strategy } from '../solver/strategies.ts'
+import { ALL, MOST_SOLUTIONS, poolGives, STRATEGIES, think, type Idea, type PoolData, type Strategy, type Wish } from '../solver/strategies.ts'
 import { score } from './arbitrator.ts'
 import { NATIVE_PRICES } from './autopilot.ts'
 import { blockNo, amount, driverOf, engineOf, listing, plural, PROTOCOL_FEE_BPS, SOLVER_NAMES, SOLVERS, take, TWO_SOLVERS, units, type Solver } from './common.ts'
@@ -264,7 +264,7 @@ function makeEngine(solver: 'daisy' | 'bramble'): Service<EngineState> {
 
 // ---- Buttercup's engine: the micro-solver.
 
-interface Note { auction: string; ideas: Idea[] }
+export interface Note { auction: string; orders: (Wish & { owner: string })[]; ideas: Idea[] }
 export interface HouseState {
   strategies: Strategy[]
   solved: number
@@ -293,7 +293,7 @@ const houseEngine: Service<HouseState> = {
     const ideas = think({ orders, pools, reference, feeBps: PROTOCOL_FEE_BPS }, state.strategies)
     const chosen = ideas.filter((i) => i.solutionId !== null)
     state.solved++
-    if (auction !== null) state.notes = [...state.notes, { auction, ideas }].slice(-KEEP_NOTES)
+    if (auction !== null) state.notes = [...state.notes, { auction, orders: orders.map(({ uid, owner, sellToken, buyToken, sellAmount, buyAmount }: any) => ({ uid, owner, sellToken, buyToken, sellAmount, buyAmount })), ideas }].slice(-KEEP_NOTES)
     ctx.reply({
       solutions: chosen.map((i) => ({
         id: i.solutionId, prices: i.prices, gas: 0,

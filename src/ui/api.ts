@@ -2,6 +2,7 @@
 import type { Game } from '../server.ts'
 
 export type View = ReturnType<Game['view']>
+export type Preview = Awaited<ReturnType<Game['preview']>>
 export type Inside = Awaited<ReturnType<Game['inspect']>>
 
 async function call(path: string, body?: unknown) {
@@ -15,5 +16,6 @@ export const api = {
   move: (to: string): Promise<View> => call('move', { to }),
   story: (story: string): Promise<View> => call('story', { story }),
   act: (kind: string, rest: object): Promise<View> => call('act', { kind, ...rest }),
+  preview: (intents: object[], strategies: string[]): Promise<Preview> => call('preview', { intents, strategies }),
   inspect: (id: string): Promise<Inside> => call(`inspect/${id}`),
 }

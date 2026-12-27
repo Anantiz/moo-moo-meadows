@@ -3,6 +3,7 @@ import { BUILDINGS, CHAIN } from '../atlas.ts'
 import type { Inside, View } from './api.ts'
 import { OWNER, REALITY } from './art.ts'
 import { $, h, tree } from './dom.ts'
+import { drawBasket, notebook } from './intents.ts'
 
 const HOUSES = new Map([...BUILDINGS, CHAIN].map((b) => [b.id, b]))
 const titleOf = (id: string) => HOUSES.get(id)?.title ?? id
@@ -30,6 +31,7 @@ export function drawSteps(view: View, go: (to: string) => void) {
 }
 
 export function drawScore(view: View) {
+  if (view.basket?.named) return drawBasket(view)
   const s = view.scoreboard
   const row = (name: string, value: string | Node | null, cls = '') => [h('dt', { className: cls }, name), h('dd', { className: cls }, value ?? '…')]
   if (!s) return $('score').replaceChildren(h('h2', {}, 'Promise and delivery'), h('p', {}, 'Once you place an order, this shows what was promised and what was delivered.'))
@@ -111,6 +113,7 @@ export function drawInside(inside: Inside, view: View, tab: Tab, on: { tab: (t: 
   const section = (title: string, ...rest: (Node | string | null)[]) => h('section', {}, h('h3', {}, title), ...rest)
   if (absent) body.push(section('Real code', b.home), section('Wakes on', b.wakes))
   else if (tab === 'now') {
+    if (b.id === 'engine-buttercup') body.push(...notebook(inside.state, labels))
     body.push(section(face?.doing ?? '', h('table', {}, ...(face?.facts ?? []).map(([k, v]) => h('tr', {}, h('td', {}, k), h('td', { className: v === 'FAIL' || v === 'removed' ? 'bad' : '' }, v))))))
     body.push(section('Changed by this tick', ...(inside.changes.length ? inside.changes.map((c) => h('p', { className: 'change' }, h('b', {}, c.path), ` ${brief(c.before)} → ${brief(c.after)}`)) : ['Nothing in here.'])))
     if ('reads' in inside && inside.reads!.length) body.push(section('Looked up on the chain in this tick', ...inside.reads!.map((x) => h('p', { className: 'change' }, h('b', {}, x.what), ` ${x.result}`))))

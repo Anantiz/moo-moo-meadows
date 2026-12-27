@@ -6,11 +6,13 @@
 <title>moo-moo-meadows</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐄</text></svg>">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="intents.css">
 </head>
 <body>
 <header>
   <h1>moo-moo-meadows</h1>
   <nav id="stories" aria-label="Stories"></nav>
+  <button id="intents-toggle" aria-expanded="false" aria-controls="board" hidden>Intents</button>
   <button id="levers-toggle" aria-expanded="false" aria-controls="levers">Levers</button>
   <span class="grow"></span>
   <label>Writing on the map
@@ -34,6 +36,7 @@
     <div id="notice" role="status" hidden></div>
   </div>
   <aside id="inside" hidden></aside>
+  <section id="board" aria-label="Intents" hidden></section>
 </main>
 <footer>
   <div id="caption" aria-live="polite"></div>

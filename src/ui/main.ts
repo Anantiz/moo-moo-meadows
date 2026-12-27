@@ -1,6 +1,7 @@
 // Buttons, keys and the play loop. The world itself lives in the server.
 import { api, type View } from './api.ts'
 import { $, h } from './dom.ts'
+import { Board } from './intents.ts'
 import { GameMap } from './map.ts'
 import { drawCaption, drawClock, drawInside, drawLegend, drawScore, drawSteps, type Pace, type Tab } from './panels.ts'
 
@@ -19,7 +20,7 @@ const directionOf = (to: string) => (Object.values(FORWARD).includes(to) ? 1 : O
 const STORIES = [
   ['normal', 'A normal trade', 'You sell 1 WETH. Two solvers bid, the better one wins and keeps its word. Follow it until the solver is paid.'],
   ['broken', 'A broken promise', 'The same trade, but Bramble wins with a number it does not intend to pay. See who notices, and when.'],
-  ['free', 'Open meadow', 'No script. Use the levers to place orders and to change how a solver behaves.'],
+  ['free', 'Open meadow', 'Your own intents, for you and three neighbours. A small house solver shows what it can do with them, from a plain swap to a ring of three.'],
 ] as const
 
 function notice(text: string | null) {
@@ -31,9 +32,21 @@ async function draw(next: View, direction: -1 | 0 | 1) {
   view = next
   map.show(view, direction, speed())
   drawCaption(view, move); drawSteps(view, move); drawScore(view); drawClock(view, pace); drawLevers()
+  $('intents-toggle').hidden = !view.house.awake
+  board.update(view)
   document.querySelectorAll('#stories button').forEach((b) => b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.story === view.story)))
   document.querySelectorAll<HTMLButtonElement>('[data-move="start"], #back, [data-move="previous-block"]').forEach((b) => { b.disabled = view.cursor === 0 })
   await drawOpened()
+}
+const board = new Board({
+  send: (intents, strategies) => { showBoard(false); act('intents', { intents, strategies }, 'Signed and sent soon: press Next or Play and follow the intents.') },
+  close: () => showBoard(false),
+})
+function showBoard(on: boolean) {
+  if (on) stop()
+  $('board').hidden = !on
+  $('intents-toggle').setAttribute('aria-expanded', String(on))
+  if (on) { notice(null); board.open(view) }
 }
 async function drawOpened() {
   if (!opened) return
@@ -72,11 +85,11 @@ function start(story: string) {
   stop()
   $('welcome').hidden = true
   map.opening()
-  void queue(async () => { notice(null); await draw(await api.story(story), 0) })
+  void queue(async () => { notice(null); await draw(await api.story(story), 0); showBoard(story === 'free') })
 }
-function act(kind: string, rest: object) {
+function act(kind: string, rest: object, then: string | null = null) {
   stop()
-  void queue(async () => { notice(null); await draw(await api.act(kind, rest), 1) })
+  void queue(async () => { notice(null); await draw(await api.act(kind, rest), 1); notice(then) })
 }
 
 function stop() {
@@ -158,6 +171,7 @@ $('scrub').addEventListener('input', () => {
   const at = Number($<HTMLInputElement>('scrub').value)
   move(String(pace === 'message' ? at : view.steps[at - 1]?.n ?? 0))
 })
+$('intents-toggle').addEventListener('click', () => showBoard($('board').hidden === true))
 $('levers-toggle').addEventListener('click', () => {
   const hidden = ($('levers').hidden = !$('levers').hidden)
   $('levers-toggle').setAttribute('aria-expanded', String(!hidden))
@@ -173,6 +187,7 @@ addEventListener('keydown', (e) => {
   const at = e.target instanceof HTMLElement ? e.target : document.body
   if (e.ctrlKey || e.metaKey || e.altKey || at.matches('input[type=text], select')) return
   if (!$('welcome').hidden) { if (e.key === 'Escape') $('welcome').hidden = true; return }
+  if (!$('board').hidden) { if (e.key === 'Escape') showBoard(false); return }
   const key = e.key.toLowerCase()
   // Shift borrows the other pace for one move.
   const other = e.shiftKey

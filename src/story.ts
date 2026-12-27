@@ -97,8 +97,10 @@ export function scoreboard(world: World): Scoreboard | null {
 
 /** The orders of the latest visit to the app, side by side. For sets of intents, where one line per order says more than one trade in detail. */
 export interface Basket {
+  /** Sent from the intent board, with a minimum named by the owner instead of a quote. */
+  named: boolean
   rows: {
-    owner: string; sells: string; buys: string; minimum: string; status: string
+    trader: Trader; owner: string; sells: string; buys: string; minimum: string; status: string
     /** What it got on-chain, and how far that is above the minimum, in percent. */
     got: string | null; better: string | null
     solver: string | null; how: Strategy | null
@@ -117,7 +119,7 @@ export function basket(world: World): Basket | null {
   const verdicts = new Map<string, Basket['verdicts'][number]>()
   const rows = mine.map((o) => {
     const { sellToken, buyToken, sellAmount, buyAmount } = o.order
-    const row: Basket['rows'][number] = { owner: TRADERS[o.owner as Trader], sells: amount(sellAmount, sellToken), buys: TOKENS[buyToken]!.symbol, minimum: amount(buyAmount, buyToken), status: o.status, got: null, better: null, solver: null, how: null }
+    const row: Basket['rows'][number] = { trader: o.owner, owner: TRADERS[o.owner as Trader], sells: amount(sellAmount, sellToken), buys: TOKENS[buyToken]!.symbol, minimum: amount(buyAmount, buyToken), status: o.status, got: null, better: null, solver: null, how: null }
     const tx = settlements.find((t) => t.logs.some((l) => l.event === 'Trade' && l.args.orderUid === o.uid))
     if (!o.uid || !tx) return row
     const solver = LABELS[tx.from] ?? tx.from
@@ -130,5 +132,5 @@ export function basket(world: World): Basket | null {
     })
     return { ...row, status: 'filled', got: amount(got, buyToken), better: `${(Number(((got - BigInt(buyAmount)) * 10_000n) / BigInt(buyAmount)) / 100).toFixed(2)}%`, solver, how: idea?.strategy ?? null }
   })
-  return { rows, verdicts: [...verdicts.values()] }
+  return { named: mine.every((o) => o.quotedBuy === null), rows, verdicts: [...verdicts.values()] }
 }
