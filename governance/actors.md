@@ -7,13 +7,13 @@ People are named by GitHub handle.
 
 ## Actors
 - player | human | Whoever sits at the browser
-- kernel | module | Delivers messages, keeps the past (src/kernel)
-- chain | module | CoW's contracts in a local EVM (src/chain)
-- validator | module | CoW's circuit-breaker-validator behind an adapter (src/validator)
-- services | module | Every party on the map (src/services)
-- solver | module | What the house solver can think of (src/solver)
-- server | module | Holds the running game (src/server.ts)
-- map | module | The game screen (src/ui)
+- kernel | module | Delivers messages, keeps the past (browser_visualizer/src/kernel)
+- chain | module | CoW's contracts in a local EVM (browser_visualizer/src/chain)
+- validator | module | CoW's circuit-breaker-validator behind an adapter (browser_visualizer/src/validator)
+- services | module | Every party on the map (browser_visualizer/src/services)
+- solver | module | What the house solver can think of (browser_visualizer/src/solver)
+- server | module | Holds the running game (browser_visualizer/src/server.ts)
+- map | module | The game screen (browser_visualizer/src/ui)
 - cowprotocol | party | The CoW repos pinned here: contracts, validator, services
 
 ## Flows

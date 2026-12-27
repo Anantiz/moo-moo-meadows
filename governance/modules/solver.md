@@ -1,6 +1,6 @@
 ---
 module: solver
-path: src/solver/
+path: browser_visualizer/src/solver/
 status: mvp
 depends: [chain]
 owns: []

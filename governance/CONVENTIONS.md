@@ -26,7 +26,6 @@ A measured number that a decision rests on is quoted from an evidence record, wh
 it from a stored run (`gov run`). Prose may round it; the record may not. Records and runs
 are immutable once committed: re-measure into a new run and supersede the record.
 
-
 ## Long jobs
 
 A job expected to run more than about 5 minutes, or any pipeline over an external service, runs as

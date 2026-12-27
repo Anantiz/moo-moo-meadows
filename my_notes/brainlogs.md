@@ -217,3 +217,106 @@ etherscan: "explore and search the Ethereum blockchain for transactions, address
 Dune is for Big-Data and etherscan for per-case.
 
 [competition_rules](https://github.com/cowprotocol/docs/blob/main/docs/cow-protocol/reference/core/auctions/competition_rules.md)
+
+## 14:00
+You might notice that I now comitted to make a "Pedagogical overview sandbox" of the whole ecosystem to explore in a browser. Which is somewhat beyond the scope of "solvers team and data analysis", and definitely not solving any Issues/Pull-requests.
+I took the freedom to wander off the job-posting core cuz there is Time honestly, the January 4 deadline is more probabilistic. And like, all that is interesting, I got nothing better to do this week beside working on this application or others ones but I don't even wanna try other ones cuz like, I'm having fun now, CoW/BlockChain Ecosystem as discovered here hooked me. I'm sulking AI/ML nowadays.
+
+
+## 15:30
+
+Reading that blog among other things: [one-year-on-at-cow-dao](https://paragraph.com/@mfw78/one-year-on-at-cow-dao)
+Dates from end of 2024 so a bit dated but still a good insider insight.
+"""
+When first starting at CoW DAO, it was very difficult to understand what the priorities were, which projects were underway, and what their status was. It kind of didn't help that I was working somewhat in isolation as my smart contract team member was on extended leave, so I ended up "tagging onto the backend team". The lack of being able to see the "trees from the forest" was raised, as I pushed an effort to encourage better project management efforts (notably using the pm repository and associated epics / milestones to define priorities).
+
+Now with some visibility on what projects were in progress, it was time to study the system - end-to-end. Reading and studying manuals / documentation was a normal endeavour."""
+Bahaha, Same bro. Lots of stuff, hard to get an initial hold.
+
+___
+
+By now I grasped the eco-system but I am still quite unsure about the "typical day" I would have working on there, nor really what I would do.
+When I read the description
+
+"""for our Solver team to build the critical infrastructure behind the scenes: the accounting systems that track protocol activity, the safeguards that catch rule violations, and the automations that lets our support engineers resolve issues without waiting on a developer."""
+
+At first glance it already is in place and it's trivial, but then they say "roughly half of your work will involve data engineering,"
+So *I* used a "profesional" Lense to see it *(asked Ai obviously)* and it told me about Monzo and other payment processing stuff and as per my request did a "a day working at..." scenario that went like that:
+"""
+Payout Tuesday, December 22
+
+9:30. The accounting week closed at midnight UTC. Before anyone gets paid, we look for numbers that make no sense.
+
+10:15. One solver seems to have lost a fortune on a tiny trade. It didn't: Dune has the wrong price for an obscure token. I look at the swap itself to find a sane one.
+
+12:00. On Solana, withdrawing our own fees was being counted as solver losses. A teammate's fix goes in.
+
+14:00. Support asks why a trade never settled. The solver won, but there's no transaction. I write the answer, then a query so they can check it themselves next time.
+
+16:20. Two fixes land: a wrong token price on Base, and wrong column names in the noon fix.
+
+20:40. The dashboard now shows debts withheld from solvers' payouts.
+
+Wednesday. More bad prices, more transactions excluded by hand. At 16:46, one more.
+"""
+And now the job makes sense to me, maybe. Like: Basically it's about hunting case-per-case **odd** stuff that sits in analytics or reports.
+
+It's both about building internal tools to Hunt oddities, and then back-tracking it to the Root, and fix it or refer it to the appropriate team.
+
+If that's what it is, the Job is like ... a privilege/honor lol: doing the fun part and not a code-monkey chore.
+"Coherence checks are rules that trigger when an object is in an invalid state."
+
+So basically the Map/Game/App built by Claude in the repo right now is a gamified/interactive version of the Doc.
+Not necesserally what I intended to do, but it's more adapted actually.
+
+I kinda wandered off into the general ecosystem instead of focusing on the data and analytics stuff. And I still don't have any deliverable right now even tho in theory the repo project started like 5 days ago ... I underestimated the time spent on christmass familly-stuff, I expected to learn what I know as of now by like 1.5 days in the project.
+
+I find it not easy to 'isolate the job role' because most of the Doc tutorials & co is about everything but the Analytics.
+actually nevermind, the doc has lots of good stuff already. I just ... had to look at it for real. I EVEN damn said "let's look at official doc" yesteday or like 2 days ago I don't remember then got distracted, ugh :(
+
+## 17:30
+Need a brain break now.
+I'll analayze these case-studies/post-mortem after dinner.
+
+## 20:00
+1. Intent (user): CowSwap
+2. Quote (Solvers): Orderbook & Drivers
+3. Sign (user): CoWSwap
+4. Auction (Autopilot): Autopilot Reads from PostGress/Order-book and creates Batches and start Auctions on them.
+5. Bids (Solvers): Drivers & Solvers-backend
+6. Verification: Autopilot, Computes Fairness and Feasability
+7. Settlement (Winner): Drivers then Executed by Gpv2Setllement Contract (solidity on chain); Execution, Cryptographic magic singing/IDs etc...
+8. Block creation: Autopilot Reads the New Block on chain, get the Relevant Transaction Results, and stores them together with the Auction.
+9. Circuit Breaker Reads the Settled Auction data (quotes, bids, results), Resolve them into a "diff", and Asks the validator if settlement is valid
+
+
+Well well well. I just re-wrote the same thing I've been studying for the hundredth time in a row again.
+Feels like I'm understandting depth and also going nowhere.
+
+Reading this now: https://forum.cow.fi/t/cip-65-updating-score-definition-for-buy-orders/2930
+Then I'll find how the incident got reflected in the codebase or so. Then look at Issues/PRs in repos that look similar.
+
+## 21:00
+
+Claude really went on with bullshit and expanding scope in my chat with him I gotta reset this one, but basically I ended up asking a fair well-scoped task and we got this:
+
+> What you should build is what you wrote in your notes today: "building internal tools to Hunt oddities".
+>
+> A small Python script that pulls real CoW auctions, compares each winner's score with the value it really traded, and lists the strangest ones.
+>
+> CIP-65 is why it exists: a huge score on almost no trading. Your script looks for that same pattern in live data, and you can say: "I studied this incident, then built the check that would have caught it."
+
+So let's try that with the CIP-65.
+
+Fill-or-kill: one-shot
+Partially fillable: can be filled through many auctions
+
+DAMN; Just figured out a way to do something actually "real", on the Discord server, looking at Get-Help, and like investigate peoples problem, and then check my results against what happened there
+
+## 23:00
+
+Claude Keeps yapping to me about some Exclusion list in dune-queries repo, so I'm finally going to check it ugh.
+"dune-queries/cowprotocol/accounting/rewards/excluded_auctions_from_rewards_query_4842868.sql", this is what they did afer CIP-65 to hide stuff or smthing
+
+Btw CIP-65 has TERRIBLE copywritting/prose.
+Lost the plot, back to the oddities finder script. Basically I'm thinking "The Glitch/Loop-hole got discovered by people doing analytics, so Let's try to run analytics myself to highlight said orders from the archived/hisotry book"

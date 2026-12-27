@@ -1,6 +1,6 @@
 ---
 module: validator
-path: src/validator/
+path: browser_visualizer/src/validator/
 status: mvp
 depends: []
 owns: []

@@ -1,6 +1,6 @@
 ---
 module: server
-path: src/server.ts
+path: browser_visualizer/src/server.ts
 status: mvp
 depends: [kernel, services, chain, solver]
 owns: [current_game]

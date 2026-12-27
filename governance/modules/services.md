@@ -1,6 +1,6 @@
 ---
 module: services
-path: src/services/
+path: browser_visualizer/src/services/
 status: mvp
 depends: [kernel, chain, validator, solver]
 owns: [service_states, sql_tables]

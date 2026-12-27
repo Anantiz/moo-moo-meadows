@@ -119,4 +119,6 @@ Global state = `address → {nonce, balance, codeHash, storageRoot}`, committed 
 **TL;DR:** contract = account whose `code` field is populated.
 
 
-## Understanding *Cloned Repos edition*
+## Understanding the Repos
+
+cowprotocol/cow-amm: Claims it's depreacted, redirects to: wonderland-archive/balancer-v1-amm, who is also an archived repo (so it's deprecated too I guess)

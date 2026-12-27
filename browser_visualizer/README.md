@@ -9,7 +9,7 @@ this computer: no account, no key, no live network.
 ## Open it
 
 ```
-git clone https://github.com/anantiz/moo-moo-meadows && cd moo-moo-meadows
+git clone https://github.com/anantiz/moo-moo-meadows && cd moo-moo-meadows/browser_visualizer
 ./play
 ```
 
@@ -57,4 +57,4 @@ A new field gets its sentence in `src/explain.ts`. A new kind of message gets it
 
 `npm ci && npm test` runs the stories, compares fingerprints and checks message shapes against CoW's
 `openapi.yml`. `npm run check` checks types. What was asked and why it is built this way:
-`governance/specs/`, `governance/devlog/`, `governance/modules/`.
+`../governance/specs/`, `../governance/devlog/`, `../governance/modules/`.

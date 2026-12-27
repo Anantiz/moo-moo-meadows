@@ -1,6 +1,6 @@
 ---
 module: map
-path: src/ui/
+path: browser_visualizer/src/ui/
 status: mvp
 depends: [server]
 owns: [camera, open_panels, log_width]

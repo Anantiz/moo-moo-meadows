@@ -1,6 +1,6 @@
 ---
 module: kernel
-path: src/kernel/
+path: browser_visualizer/src/kernel/
 status: mvp
 depends: []
 owns: [world, timeline, simulated_time]

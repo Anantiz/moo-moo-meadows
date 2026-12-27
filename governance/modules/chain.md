@@ -1,6 +1,6 @@
 ---
 module: chain
-path: src/chain/
+path: browser_visualizer/src/chain/
 status: mvp
 depends: []
 owns: [contract_state, addresses]
