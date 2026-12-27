@@ -1,0 +1,40 @@
+{
+  "name": "moo-moo-meadows",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A playable, tick-by-tick simulation of the CoW Protocol ecosystem",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "@cowprotocol/contracts": "1.8.0",
+    "@ethereumjs/block": "10.2.0",
+    "@ethereumjs/common": "10.2.0",
+    "@ethereumjs/evm": "10.2.0",
+    "@ethereumjs/mpt": "10.2.0",
+    "@ethereumjs/statemanager": "10.2.0",
+    "@ethereumjs/tx": "10.2.0",
+    "@ethereumjs/util": "10.2.0",
+    "@ethereumjs/vm": "10.2.0",
+    "@fontsource/fira-mono": "6.0.0",
+    "@fontsource/fira-sans": "6.0.1",
+    "esbuild": "0.28.2",
+    "solc": "0.8.20",
+    "viem": "2.58.15"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "ajv": "8.21.0",
+    "typescript": "7.1.2",
+    "yaml": "2.9.1"
+  },
+  "overrides": {
+    "tmp": "0.2.7"
+  },
+  "scripts": {
+    "play": "./play",
+    "check": "tsc",
+    "test": "node src/build.ts && node --test \"test/*.test.ts\""
+  }
+}

@@ -1,0 +1,25 @@
+{
+ "run": "2026-12-27-tick-cost",
+ "command": [
+  "node",
+  "test/measure.ts"
+ ],
+ "commit": "f96c6c23f3fabc3805471e52034785420badc230",
+ "uncommitted": [],
+ "started": "2026-12-27T13:17:56+00:00",
+ "finished": "2026-12-27T13:17:57+00:00",
+ "inputs": {
+  "package-lock.json": "c7a3167defbb55da064d90a68c5ff426040d30474f34a0e52d73f70f5352cb9a",
+  "src/kernel/kernel.ts": "70c5e00f0eae5312e533a4609de97799b11d864c414231864dec575b8a9da8be",
+  "src/chain/evm.ts": "74e8f5a92430c8930186e7f24151a7725f5a9afb023ba459d943f7d853c3d9dd"
+ },
+ "caches": [],
+ "values": {
+  "ticks": 100,
+  "tick_ms_median": 0.07,
+  "tick_ms_worst": 67.3,
+  "undo_ms_worst": 0.038,
+  "world_kb": 42,
+  "server_rss_mb": 157
+ }
+}
