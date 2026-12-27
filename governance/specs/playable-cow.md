@@ -15,6 +15,8 @@ This file stands alone: build from it, the module contracts and the tasks.
 - a game feel, with real programs behind it
 - a world clock that every service asks for the time and whether it is frozen; the dashboard
   can pause it or change the time
+- ticks, not real time: a tick means something happened, and the player plays them one by one
+- every service that keeps state keeps it as a stack of transitions, so going back and forth is easy
 - visual, step by step, with details the player can show or hide
 - no realism where it doesn't matter, no deployment
 
@@ -28,22 +30,32 @@ This file stands alone: build from it, the module contracts and the tasks.
 - Anantiz, 2026-12-27, chat: "World clock: Just a service that every other one pings that cast the time, and if it's frozen or not. And on the dashboard we can decide to pause it or change the time."
 - Anantiz, 2026-12-27, chat: "They are very visual, step by step, and can have varying levels of details that can ve hidden/displayed based on user intent"
   context: the answer to what they like about pythontutor.com and learngitbranching.js.org.
+- Anantiz, 2026-12-27, chat: "When go back in time it replays what happened back; As in: every stateful services I want them to work as a Stack of transitions rather than Imperative storage. So it's easy to go back and forth. I don't want the thing to be "real time" I want it to be Ticked, and we can play the ticks one-by-one. ticks being "Something happened""
+  context: the answer to whether going back means replaying, or changing something and continuing differently.
+- Anantiz, 2026-12-27, chat: "I actually want to work in Project mode and claude working in the cloud for testing and all."
 
 Everything below that is not quoted here is `inferred`: it comes from the planning notes
 Anantiz passed on, or from CoW's source. Anantiz can change any of it.
 
 ## Implications
-- **The clock answers and also leads.** The quote describes a clock that services ask. If each
-  service asked whenever it liked, two runs would differ. So the clock answers `now()` with the
-  block, time, phase and frozen flag, and it also calls the services in a fixed order. See [[world]].
+- **A tick is one thing that happened**, not a slice of time. One building handles one message; the
+  tick records what changed and what was sent. A mined block is a tick like any other.
+- **State is a stack of transitions.** A service never overwrites its state. It returns changes, each
+  with the value before and after. Forward applies them, back undoes them. See [[world]].
+- **The clock is a tick counter.** Services ask it `now()` and learn the tick, block, time and whether
+  it is frozen. It hands out messages one at a time, in a fixed order, so two runs never differ.
+- **Game time moves only when a block is mined**, by 12 seconds. Playing at 1x or 50x only changes
+  how fast ticks are shown.
+- **Claude builds and tests in the cloud.** Anantiz's laptop is where the game is played.
 - **Same scenario + same seed = same bytes**, down to the transaction hashes. Pause, going back
   and "try again with one change" can't be trusted without it. The method is called deterministic
   simulation testing; [TigerBeetle made a browser game from theirs](https://tigerbeetle.com/blog/2023-07-11-we-put-a-distributed-database-in-the-browser).
 - **Every transaction sets its own fees and gas.** When viem asks Anvil for a fee, Anvil 1.7.1
   and 1.8.6 give different answers, so the hashes differ. With fixed fees they matched.
-- **Going back replays recorded frames.** The chain is not rewound. "Change something here and
-  continue" comes later: it needs `evm_revert` plus the services' state from the same moment.
-- **The map plays frames and decides nothing.** Only CoW's contract and CoW's validator say
+- **Going back undoes ticks on the recording.** The Anvil chain stays where it was, because the player
+  is only looking. "Change something here and continue differently" comes later: drop the ticks above
+  that point and put the chain back with `evm_revert`.
+- **The map plays ticks and decides nothing.** Only CoW's contract and CoW's validator say
   whether a settlement is good.
 - **Real contracts on an empty Anvil chain, small TypeScript services around them.** Why:
   [[2026-12-27-1141-set-up-in-the-cloud]].
@@ -59,10 +71,16 @@ Anantiz passed on, or from CoW's source. Anantiz can change any of it.
 
 The interface shows which buildings are ours. Never present an invented rule as CoW's.
 
-### One tick
-One tick is one block, 12 seconds of game time. Phases, always in this order:
-`orders` arrive, `auction` is cut, solvers `bid`, autopilot does the `pick`, `tell` the winner,
-driver does the `sign`, `mine` the block, `index` its events, circuit breaker does the `check`.
+### Ticks
+A tick is small enough to explain in one sentence, such as "the order book saved Alice's order".
+For one trade they come in this order: orders arrive, the auction is cut, solvers bid, the autopilot
+picks, the winner is told, the driver signs, the block is mined, its events are indexed, the circuit
+breaker checks.
+
+- When no message is left to handle, the clock mines the next block. That is how time passes.
+- A settlement is one transaction but several ticks: tokens in, swap, tokens out. The world reads them
+  from the transaction's trace. Level 1 needs them, to show which building moves Alice's tokens.
+- The player steps by tick, or jumps to the next or previous block. Like "step into" and "step over".
 
 ### Levels
 Ask for a prediction before the run, then show what happened.
@@ -96,10 +114,11 @@ When this spec and the source disagree, the source wins. Pin `cowprotocol/servic
 ### Rules for every PR
 - `npm run spike` ends with `GOLDEN TEST PASSED`. Don't weaken it to get a PR through.
 - The PR body says how to run it, what to look at, and what is still fake.
-- Without Nix: `npm ci`, `pip install hexbytes eth-typing pytest`, `git submodule update --init`.
+- In the cloud: `npm ci`, `pip install hexbytes eth-typing pytest`, `git submodule update --init`.
   npm brings an Anvil that runs on ordinary Linux.
 - Bind every server to `127.0.0.1`. No deployment, accounts, analytics or tracking.
 - No mainnet fork, no RPC key, no real private key. The keys in `spike/` are Anvil's public ones.
+- Test in the cloud before asking for a review. For anything visible, put screenshots in the PR.
 - Never edit anything in `vendor/`.
 - No issue, PR or comment on CoW's repos.
 - Text in the interface is short, plain English. Explain a term the first time it appears.
@@ -117,11 +136,10 @@ When this spec and the source disagree, the source wins. Pin `cowprotocol/servic
 [[world]] · [[services]] · [[checker]] · [[map]] · [[cases]]
 
 ## Open questions
-- "change the time": is it enough that forward runs the blocks quickly and back replays the
-  recording? Or must the player be able to go back and continue differently from there? The
-  second needs saved service state at every step.
+- none
 
 ## Non-goals
+- Real time: nothing in the game waits on the wall clock.
 - Running or patching CoW's own Rust services or playground.
 - A fake chain.
 - Hosting it anywhere.

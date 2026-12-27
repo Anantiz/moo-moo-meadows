@@ -6,13 +6,14 @@ depends: [world]
 owns: [player_state]
 accountable: Anantiz, by playing it in Firefox
 ---
-WHAT: the factory map in the browser; it plays recorded frames and computes nothing about CoW
+WHAT: the factory map in the browser; it plays the history of ticks and decides nothing about CoW
 
 ## Provides
-- play(Frame[]) -> void
-- controls: play or pause (space), step phase (right arrow), step block (shift + right arrow), back (left arrow), speed 0.5x to 50x, timeline
+- play(Tick[]) -> void  · uses the world's apply and undo to go forward and back
+- controls: play or pause (space), one tick forward or back (right and left arrows), one block forward or back (with shift), speed 0.5x to 50x, timeline of ticks
 - detail level: the player shows or hides detail
 - building panel: job in one sentence, state, last message in and out as raw JSON, the repo it copies, real or ours
+- the current tick's sentence, always visible
 - item panel: the payload of the item clicked on a belt
 
 ## Invariants
