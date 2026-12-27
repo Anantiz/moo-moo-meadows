@@ -36,6 +36,7 @@ export class GameMap {
   onPick: (id: string | null) => void = () => {}
   selected: string | null = null
   private cam: Camera = { x: 640, y: 800, z: 0.4 }
+  private wish = 0.4 // the zoom the viewer chose; following may leave it for a moment
   private view: View | null = null
   private readonly canvas: HTMLCanvasElement
   private readonly c: Ctx
@@ -94,20 +95,20 @@ export class GameMap {
 
   overview(ms = 400) {
     const { width, height } = this.size()
-    this.fly({ x: WORLD_BOX.x + WORLD_BOX.w / 2, y: WORLD_BOX.y + WORLD_BOX.h / 2, z: Math.min(width / WORLD_BOX.w, height / WORLD_BOX.h) }, ms)
+    this.choose({ x: WORLD_BOX.x + WORLD_BOX.w / 2, y: WORLD_BOX.y + WORLD_BOX.h / 2, z: Math.min(width / WORLD_BOX.w, height / WORLD_BOX.h) }, ms)
   }
   /** Close enough to read, starting at the top, where a trade starts. */
   opening(ms = 400) {
     const { width, height } = this.size()
     const z = Math.min(0.9, width / WORLD_BOX.w)
-    this.fly({ x: WORLD_BOX.x + WORLD_BOX.w / 2, y: WORLD_BOX.y + height / z / 2, z }, ms)
+    this.choose({ x: WORLD_BOX.x + WORLD_BOX.w / 2, y: WORLD_BOX.y + height / z / 2, z }, ms)
   }
   focus(id: string, z = Math.max(this.cam.z, 1.45)) {
     const b = HOUSES.get(id)!
     const { width } = this.size()
-    this.fly({ x: b.w > 400 ? 1190 : b.x + b.w / 2, y: b.y + b.h / 2, z: Math.min(z, (width * 0.8) / Math.min(b.w, 300)) }, 450)
+    this.choose({ x: b.w > 400 ? 1190 : b.x + b.w / 2, y: b.y + b.h / 2, z: Math.min(z, (width * 0.8) / Math.min(b.w, 300)) }, 450)
   }
-  zoomBy(factor: number) { this.fly({ ...this.cam, z: this.clamp(this.cam.z * factor) }, 180) }
+  zoomBy(factor: number) { this.choose({ ...this.cam, z: this.clamp(this.wish * factor) }, 180) }
   redraw() { this.draw() }
 
   // ---- Camera.
@@ -126,6 +127,7 @@ export class GameMap {
     this.pan = { from: { ...this.cam }, to: { ...to, z: this.clamp(to.z) }, start: now, end: now + Math.max(1, ms) }
     this.draw()
   }
+  private choose(to: Camera, ms: number) { this.wish = this.clamp(to.z); this.fly(to, ms) }
   /** Moves the camera only when the action would otherwise leave the middle of the screen. */
   private keepInSight(ids: string[], ms: number) {
     const spots = ids.map((id) => (id === 'chain' ? { x: 1050, y: TRAIN.y - 30, w: 300, h: 60 } : HOUSES.get(id))).filter((b) => b !== undefined)
@@ -134,7 +136,10 @@ export class GameMap {
     const [top, bottom] = [Math.min(...spots.map((b) => b.y)), Math.max(...spots.map((b) => b.y + b.h))]
     const { width, height } = this.size()
     const cam = this.pan?.to ?? this.cam
-    const z = Math.min(cam.z, (width * 0.86) / (right - left), (height * 0.86) / (bottom - top))
+    // Zooms out for a long trip, back in after it, but never so far that the words are lost.
+    const fits = Math.min((width * 0.86) / (right - left), (height * 0.86) / (bottom - top))
+    const z = Math.min(this.wish, Math.max(fits, 0.55))
+    if (fits < z && ids.length > 1) return void this.keepInSight(ids.slice(-1), ms) // where it lands matters most
     const seen = { w: (width * 0.86) / z / 2, h: (height * 0.86) / z / 2 }
     const x = Math.max(right - seen.w, Math.min(left + seen.w, cam.x))
     const y = Math.max(bottom - seen.h, Math.min(top + seen.h, cam.y))
@@ -184,6 +189,7 @@ export class GameMap {
       const z = this.clamp(this.cam.z * Math.exp(-Math.max(-200, Math.min(200, e.deltaY * lines)) * 0.0016))
       const { width, height } = this.size()
       this.cam = { x: wx - (e.offsetX - width / 2) / z, y: wy - (e.offsetY - height / 2) / z, z }
+      this.wish = z
       this.draw()
     }, { passive: false })
   }

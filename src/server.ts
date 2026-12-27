@@ -123,7 +123,7 @@ export class Game {
     const last = settles.at(-1)
     const removed = txs.filter((t) => t.to === ALLOWLIST).length
     return {
-      settlement: { doing: !last ? 'no settlement yet' : last.status === 'success' ? 'accepted the last settlement' : `refused: ${last.revertReason}`, facts: [['accepted', String(settles.filter((t) => t.status === 'success').length)], ['refused', String(settles.filter((t) => t.status !== 'success').length)]] },
+      settlement: { doing: !last ? 'no settlement yet' : last.status === 'success' ? 'accepted the last one' : 'refused the last one', facts: [['accepted', String(settles.filter((t) => t.status === 'success').length)], ['refused', String(settles.filter((t) => t.status !== 'success').length)], ...(last?.revertReason ? [['because', last.revertReason]] : [])] },
       relayer: { doing: settles.some((t) => t.status === 'success') ? 'moved your tokens' : 'waiting', facts: [] },
       allowlist: { doing: removed ? 'Bramble was removed' : '2 approved solvers', facts: [['Daisy', 'approved'], ['Bramble', removed ? 'removed' : 'approved']] },
       pools: { doing: '2 pools', facts: [] },
