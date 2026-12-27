@@ -11,6 +11,7 @@ People are named by GitHub handle.
 - chain | module | CoW's contracts in a local EVM (src/chain)
 - validator | module | CoW's circuit-breaker-validator behind an adapter (src/validator)
 - services | module | Every party on the map (src/services)
+- solver | module | What the house solver can think of (src/solver)
 - server | module | Holds the running game (src/server.ts)
 - map | module | The game screen (src/ui)
 - cowprotocol | party | The CoW repos pinned here: contracts, validator, services
@@ -20,6 +21,8 @@ People are named by GitHub handle.
 - map -> server | often | moves, and questions about a building
 - server -> kernel | often | one tick, or one player action
 - kernel -> services | often | one message
+- services -> solver | often | one auction, answered with ideas
+- server -> solver | often | a preview for the intent board
 - services -> chain | often | transactions and reads
 - services -> validator | sometimes | promise and delivery
 - cowprotocol -> chain | rare | contract bytecode, bumped by hand

@@ -21,6 +21,8 @@ test('every example shows its strategy, on the board and on the chain', async (t
     await game.act('intents', { intents, strategies: ALL })
     const { basket } = await until(game, filled, 260)
     assert.ok(basket!.named)
+    const { notes } = (await game.inspect('engine-buttercup')).state as any
+    assert.ok(notes.flatMap((n: any) => n.ideas).flatMap((i: any) => i.swaps).every((s: any) => POOLS.some((p) => p.address === s.pool)), 'the notes name real pools')
     assert.ok(basket!.verdicts.some((v) => v.how === preset.shows && v.solver === 'Buttercup'), `${preset.title}: ${preset.shows} wins the auction`)
     assert.ok(basket!.verdicts.every((v) => v.breaker === 'valid'), `${preset.title}: CoW's validator agrees with every settlement`)
   }

@@ -293,7 +293,9 @@ const houseEngine: Service<HouseState> = {
     const ideas = think({ orders, pools, reference, feeBps: PROTOCOL_FEE_BPS }, state.strategies)
     const chosen = ideas.filter((i) => i.solutionId !== null)
     state.solved++
-    if (auction !== null) state.notes = [...state.notes, { auction, orders: orders.map(({ uid, owner, sellToken, buyToken, sellAmount, buyAmount }: any) => ({ uid, owner, sellToken, buyToken, sellAmount, buyAmount })), ideas }].slice(-KEEP_NOTES)
+    // The request numbers the pools. In the notes they go by address, so that they can be read later.
+    const named = ideas.map((i) => ({ ...i, swaps: i.swaps.map((s) => ({ ...s, pool: pools.find((p) => p.id === s.pool)!.address })) }))
+    if (auction !== null) state.notes = [...state.notes, { auction, orders: orders.map(({ uid, owner, sellToken, buyToken, sellAmount, buyAmount }: any) => ({ uid, owner, sellToken, buyToken, sellAmount, buyAmount })), ideas: named }].slice(-KEEP_NOTES)
     ctx.reply({
       solutions: chosen.map((i) => ({
         id: i.solutionId, prices: i.prices, gas: 0,
