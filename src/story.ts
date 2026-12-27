@@ -51,7 +51,9 @@ export function scoreboard(world: World): Scoreboard | null {
   const show = (atoms: string | bigint) => amount(atoms, mine.order.buyToken)
   const board: Scoreboard = { auctionId: null, minimum: show(mine.order.buyAmount), bids: [], delivered: null, missing: null, contract: null, breaker: null, verdict: null, summary: null }
   if (!mine.uid) return board
-  const { tables } = world.services.postgres
+  // The autopilot forgets the bids as soon as it has written them down, so what is on its way to the database counts too.
+  const writing = world.queue.filter((m) => m.to === 'postgres' && m.kind === 'sql').flatMap((m) => m.body.statements).filter((s) => s.op === 'insert')
+  const rows = (table: string): any[] => [...world.services.postgres.tables[table], ...writing.filter((s) => s.table === table).flatMap((s) => s.rows)]
   const name = (address: string) => LABELS[address] ?? address
   const running = world.services.autopilot.auction
   if (running?.orders.some((o: any) => o.uid === mine.uid)) {
@@ -59,13 +61,13 @@ export function scoreboard(world: World): Scoreboard | null {
     board.bids = running.bids.filter((b: any) => b.orders[mine.uid]).map((b: any) => ({ solver: name(b.solver), promised: show(b.orders[mine.uid].executedBuy), winner: false }))
     return board
   }
-  const auction = tables.competition_auctions.findLast((a: any) => a.order_uids.includes(mine.uid))
+  const auction = rows('competition_auctions').findLast((a: any) => a.order_uids.includes(mine.uid))
   if (!auction) return board
   board.auctionId = auction.id
   let promised: string | null = null
   let winner = ''
-  for (const s of tables.proposed_solutions.filter((x: any) => x.auction_id === auction.id)) {
-    const e = tables.proposed_trade_executions.find((x: any) => x.auction_id === auction.id && x.solution_uid === s.uid && x.order_uid === mine.uid)
+  for (const s of rows('proposed_solutions').filter((x: any) => x.auction_id === auction.id)) {
+    const e = rows('proposed_trade_executions').find((x: any) => x.auction_id === auction.id && x.solution_uid === s.uid && x.order_uid === mine.uid)
     if (!e) continue
     board.bids.push({ solver: name(s.solver), promised: show(e.executed_buy), winner: s.is_winner })
     if (s.is_winner) { promised = e.executed_buy; winner = name(s.solver) }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
 import { ROAD } from '../src/atlas.ts'
+import { ACCOUNTS } from '../src/chain/addresses.ts'
 import { fingerprint } from '../src/kernel/kernel.ts'
 import { bids, open, until } from './helpers.ts'
 
@@ -41,7 +42,7 @@ test('a broken promise: the contract accepts, CoW\'s validator objects', async (
   assert.match(s.verdict!.error!, /^Invalid settlement: id 5001/)
   // The solver is off the list in the next block, and does not win again.
   await until(game, (v) => (v.faces as any).allowlist.doing === 'Bramble was removed')
-  assert.equal(((await game.inspect('allowlist')).state as any).solvers.Bramble.isSolver, false)
+  assert.equal(((await game.inspect('allowlist')).state as any).solvers[ACCOUNTS.bramble.address.toLowerCase()].isSolver, false)
   const { USDC, WETH } = await import('../src/chain/addresses.ts')
   await until(game, (v) => v.tick!.message.name === 'seal')
   await game.act('order', { sellToken: WETH, buyToken: USDC, sellAmount: '1000000000000000000' })
