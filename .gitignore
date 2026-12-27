@@ -1,2 +1,39 @@
 # Use reverse git-ignore for security reason (public repo)
 # '*' ignore everything first, then incldue as: '!pattern'
+*
+
+# Folders may be entered; what is inside still has to be listed below.
+!*/
+/build/
+/node_modules/
+/Trash/
+/.direnv/
+
+!/.gitignore
+!/.gitmodules
+!/.npmrc
+!/.envrc
+!/README.md
+!/play
+!/flake.nix
+!/flake.lock
+!/package.json
+!/package-lock.json
+!/tsconfig.json
+!/src/**/*.ts
+!/src/**/*.sol
+!/src/**/*.py
+!/src/ui/*.html
+!/src/ui/*.css
+!/test/*.ts
+!/governance/**/*.md
+!/governance/bin/*
+!/governance/allocator.example.json
+!/governance/allocator/**/*.js
+!/governance/allocator/wrangler.toml
+!/governance/evidence/runs/*.json
+!/my_notes/*.md
+!/my_notes/*.png
+!/.claude/**/*.md
+!/.claude/**/*.py
+!/.claude/settings.json

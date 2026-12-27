@@ -1,0 +1,169 @@
+// Buttons, keys and the play loop. The world itself lives in the server.
+import { api, type View } from './api.ts'
+import { $, h } from './dom.ts'
+import { GameMap } from './map.ts'
+import { drawCaption, drawChapters, drawClock, drawInside, drawLegend, drawScore, type Tab } from './panels.ts'
+
+const map = new GameMap($<HTMLCanvasElement>('map'))
+let view: View
+let opened: string | null = null
+let tab: Tab = 'now'
+let playing = false
+let job: Promise<void> = Promise.resolve()
+
+const speed = () => Number($<HTMLSelectElement>('speed').value)
+const STORIES = [
+  ['normal', 'A normal trade', 'You sell 1 WETH. Two solvers bid, the better one wins and keeps its word. Follow it until the solver is paid.'],
+  ['broken', 'A broken promise', 'The same trade, but Bramble wins with a number it does not intend to pay. See who notices, and when.'],
+  ['free', 'Open meadow', 'No script. Use the levers to place orders and to change how a solver behaves.'],
+] as const
+
+function notice(text: string | null) {
+  $('notice').textContent = text
+  $('notice').hidden = !text
+}
+
+async function draw(next: View, direction: -1 | 0 | 1) {
+  view = next
+  map.show(view, direction, speed())
+  drawCaption(view, move); drawChapters(view, move); drawScore(view); drawClock(view); drawLevers()
+  document.querySelectorAll('#stories button').forEach((b) => b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.story === view.story)))
+  document.querySelectorAll<HTMLButtonElement>('[data-move="start"], [data-move="back"], [data-move="previous-block"]').forEach((b) => { b.disabled = view.cursor === 0 })
+  await drawOpened()
+}
+async function drawOpened() {
+  if (!opened) return
+  const id = opened
+  const inside = await api.inspect(id)
+  if (opened === id) drawInside(inside, view, tab, { tab: (t) => { tab = t; $('inside').scrollTop = 0; void queue(drawOpened) }, close: () => open(null), go: move })
+}
+function open(id: string | null) {
+  if (id !== opened) $('inside').scrollTop = 0
+  opened = id
+  map.selected = id
+  if (!id) $('inside').hidden = true
+  map.redraw()
+  void queue(drawOpened)
+}
+
+/** One thing at a time, in the order it was asked for. */
+function queue(work: () => Promise<void>): Promise<void> {
+  job = job.then(work).catch((e: Error) => { stop(); notice(e instanceof TypeError ? 'The world does not answer. Is the "play" command still running?' : e.message) })
+  return job
+}
+let steps = 0
+function move(to: string) {
+  if (to !== 'forward' || !playing) stop()
+  if (steps > 2) return // a held key must not pile up work
+  steps++
+  void queue(async () => {
+    try {
+      const next = await api.move(to)
+      notice(next.notice)
+      await draw(next, to === 'forward' ? 1 : to === 'back' ? -1 : 0)
+    } finally { steps-- }
+  })
+}
+function start(story: string) {
+  stop()
+  $('welcome').hidden = true
+  map.opening()
+  void queue(async () => { notice(null); await draw(await api.story(story), 0) })
+}
+function act(kind: string, rest: object) {
+  stop()
+  void queue(async () => { notice(null); await draw(await api.act(kind, rest), 1) })
+}
+
+function stop() {
+  playing = false
+  $('play').textContent = '▶ Play'
+}
+async function play() {
+  if (playing) return stop()
+  playing = true
+  $('play').textContent = '❚❚ Pause'
+  notice(null)
+  while (playing) {
+    const began = performance.now()
+    await queue(async () => {
+      if (!playing) return
+      const done = () => view.quiet && view.chapters.slice(0, view.cursor + 1).includes(12)
+      const before = done()
+      await draw(await api.move('forward'), 1)
+      if (playing && done() && !before) { stop(); notice('The trade is over and the week is paid out. Go back and change something, or place another order with the levers.') }
+    })
+    // The wait below only paces the viewer. The world has its own clock and does not see it.
+    await new Promise((r) => setTimeout(r, Math.max(0, speed() - (performance.now() - began))))
+  }
+}
+
+function drawLevers() {
+  if ($('levers').hidden) return
+  if ($('levers').contains(document.activeElement) && document.activeElement instanceof HTMLInputElement && document.activeElement.type === 'text') return
+  const T = view.tokens
+  const amount = h('input', { type: 'text', value: '1', inputMode: 'decimal', 'aria-label': 'Amount to sell' })
+  const pair = h('select', { 'aria-label': 'What to trade' }, ...[['WETH', 'USDC'], ['USDC', 'WETH']].map(([a, b]) => h('option', { value: `${a}>${b}` }, `${a} for ${b}`)))
+  pair.addEventListener('change', () => { amount.value = pair.value.startsWith('WETH') ? '1' : '1000' })
+  const place = () => {
+    const [sell, buy] = pair.value.split('>') as [string, string]
+    const atoms = toAtoms(amount.value, T[sell]!.decimals)
+    if (!atoms) return notice('Type an amount such as 1 or 0.5.')
+    act('order', { sellToken: T[sell]!.address, buyToken: T[buy]!.address, sellAmount: atoms })
+  }
+  const lost = view.last - view.cursor
+  $('levers').replaceChildren(
+    h('fieldset', {}, h('legend', {}, 'Place an order'), h('div', { className: 'row' }, 'Sell', amount, pair, h('button', { onclick: place }, 'Swap'))),
+    h('fieldset', {}, h('legend', {}, "Bramble's behaviour"), ...Object.entries(view.behaviours).map(([id, text]) =>
+      h('label', {}, h('input', { type: 'radio', name: 'behaviour', checked: view.behaviour === id, onchange: () => act('behaviour', { behaviour: id }) }), text))),
+    h('p', {}, lost > 0 ? `You are ${lost} ticks back. Pulling a lever here starts a different future and discards those ${lost} ticks.` : 'A lever takes effect as one tick. Going back undoes it too.'),
+  )
+}
+/** Decimal text to base units, without going through floating point. */
+function toAtoms(text: string, decimals: number): string | null {
+  const match = /^(\d*)(?:[.,](\d*))?$/.exec(text.trim())
+  if (!match || (match[2] ?? '').length > decimals) return null
+  const atoms = BigInt((match[1] || '0') + (match[2] ?? '').padEnd(decimals, '0'))
+  return atoms > 0n ? atoms.toString() : null
+}
+
+// ---- Wiring.
+$('stories').append(...STORIES.map(([id, name, text]) => h('button', { 'data-story': id, title: text, onclick: () => start(id) }, name)))
+$('welcome').append(h('div', {},
+  h('h2', {}, 'Welcome to the meadows'),
+  h('p', {}, 'CoW Protocol lets you trade tokens without sending a transaction yourself. You sign an order with a minimum you accept. Companies called solvers bid for the right to execute it, and the best bid wins.'),
+  h('p', {}, 'This map is a small working copy of that whole machine. It moves one tick at a time, only when you say so, and every tick can be undone.'),
+  h('div', { className: 'cards' }, ...STORIES.map(([id, name, text]) => h('button', { onclick: () => start(id) }, h('strong', {}, name), text))),
+h('small', {}, ...[['→', 'one tick forward'], ['←', 'one tick back'], ['space', 'play or pause'], ['click', 'look inside a building'], ['drag, scroll', 'move around']].map(([k, what]) => h('span', {}, h('kbd', {}, k!), ` ${what}`))),
+))
+document.querySelectorAll<HTMLElement>('[data-move]').forEach((b) => b.addEventListener('click', () => move(b.dataset.move!)))
+$('play').addEventListener('click', () => void play())
+$('scrub').addEventListener('input', () => move($<HTMLInputElement>('scrub').value))
+$('scrub').addEventListener('change', () => move($<HTMLInputElement>('scrub').value))
+$('levers-toggle').addEventListener('click', () => {
+  const hidden = ($('levers').hidden = !$('levers').hidden)
+  $('levers-toggle').setAttribute('aria-expanded', String(!hidden))
+  drawLevers()
+})
+$('detail').addEventListener('change', () => { map.detail = Number($<HTMLSelectElement>('detail').value); map.redraw() })
+$('follow').addEventListener('change', () => { map.follow = $<HTMLInputElement>('follow').checked })
+$('zoom-in').addEventListener('click', () => map.zoomBy(1.4))
+$('zoom-out').addEventListener('click', () => map.zoomBy(1 / 1.4))
+$('overview').addEventListener('click', () => map.overview())
+map.onPick = open
+addEventListener('keydown', (e) => {
+  const at = e.target instanceof HTMLElement ? e.target : document.body
+  if (e.ctrlKey || e.metaKey || e.altKey || at.matches('input[type=text], select')) return
+  if (!$('welcome').hidden) { if (e.key === 'Escape') $('welcome').hidden = true; return }
+  const key = e.key.toLowerCase()
+  const moves: Record<string, string> = { arrowright: 'forward', arrowleft: 'back', home: 'start', n: 'next-block', a: 'next-auction' }
+  if (key === ' ') { if (at.matches('button, summary')) at.blur(); e.preventDefault(); void play() }
+  else if (key === 'escape') open(null)
+  else if (moves[key]) { e.preventDefault(); move(moves[key]) }
+})
+
+drawLegend()
+await document.fonts.ready
+await Promise.all(['400', '500', '600', '700'].map((w) => document.fonts.load(`${w} 12px "Fira Sans"`)).concat(document.fonts.load('400 12px "Fira Mono"'), document.fonts.load('500 12px "Fira Mono"')))
+await queue(async () => draw(await api.view(), 0))
+map.opening(1)

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>moo-moo-meadows</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐄</text></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>moo-moo-meadows</h1>
+  <nav id="stories" aria-label="Stories"></nav>
+  <button id="levers-toggle" aria-expanded="false" aria-controls="levers">Levers</button>
+  <span class="grow"></span>
+  <label>Writing on the map
+    <select id="detail"><option value="0">follows the zoom</option><option value="1">names only</option><option value="2">what they do</option><option value="3">everything</option></select>
+  </label>
+  <label><input type="checkbox" id="follow" checked> camera follows</label>
+  <button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in">+</button>
+  <button id="overview">Whole map</button>
+</header>
+<main>
+  <aside id="left">
+    <section id="score" aria-live="polite"></section>
+    <section><h2>One trade, twelve steps</h2><ol id="chapters"></ol></section>
+    <section id="legend"></section>
+  </aside>
+  <div id="stage">
+    <canvas id="map" aria-label="Map of the CoW Protocol"></canvas>
+    <div id="levers" hidden></div>
+    <div id="notice" role="status" hidden></div>
+  </div>
+  <aside id="inside" hidden></aside>
+</main>
+<footer>
+  <div id="caption" aria-live="polite"></div>
+  <div id="transport">
+    <button data-move="start" title="Back to the start (Home)">⏮</button>
+    <button data-move="previous-block" title="Back one block">« block</button>
+    <button data-move="back" class="big" title="One tick back (left arrow)">◀ Back</button>
+    <button id="play" class="big" title="Play or pause (space)">▶ Play</button>
+    <button data-move="forward" class="big go" title="One tick forward (right arrow)">Step ▶</button>
+    <button data-move="next-block" title="Jump to the next block (N)">block »</button>
+    <button data-move="next-auction" title="Jump to the next auction (A)">auction »</button>
+    <label>Speed <select id="speed"><option value="2400">½×</option><option value="1200" selected>1×</option><option value="600">2×</option><option value="250">5×</option><option value="60">20×</option></select></label>
+    <input type="range" id="scrub" min="0" value="0" aria-label="Go to any tick already seen">
+    <span id="clock"></span>
+  </div>
+</footer>
+<div id="welcome"></div>
+<script type="module" src="main.js"></script>
+</body>
+</html>

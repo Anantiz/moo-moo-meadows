@@ -1,0 +1,9 @@
+[submodule "vendor/circuit-breaker-validator"]
+	path = vendor/circuit-breaker-validator
+	url = https://github.com/cowprotocol/circuit-breaker-validator
+	shallow = true
+[submodule "vendor/services"]
+	path = vendor/services
+	url = https://github.com/cowprotocol/services
+	update = none
+	shallow = true
