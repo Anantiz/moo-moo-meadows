@@ -67,6 +67,7 @@ export const breaker: Service<BreakerState> = {
     }
     const verdict = (check.verdict = m.body as Verdict)
     const name = LABELS[check.solver] ?? short(check.solver)
+    ctx.milestone('The circuit breaker compares')
     if (verdict.valid) return ctx.say(`${name} kept its promise. Nothing to do.`)
     state.removed.push(check.solver)
     const data = encodeFunctionData({ abi: allowlistAbi, functionName: 'removeSolver', args: [check.solver as Hex] })

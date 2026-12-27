@@ -48,7 +48,7 @@ const SCHEMAS: [to: RegExp, kind: string, name: string, schema: () => string][] 
 
 test("messages have the shape of CoW's public APIs", async (t) => {
   const { game } = await open(t, 'broken')
-  await until(game, (v) => v.chapters.at(-1) === 12)
+  await until(game, (v) => v.idle)
   const sent: Message[] = game.timeline.frames.flatMap((f) => f.tick?.sent ?? [])
   const problems: string[] = []
   for (const [to, kind, name, schema] of SCHEMAS) {

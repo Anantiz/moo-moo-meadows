@@ -41,6 +41,7 @@ export class Kernel {
     const reads: Tick['reads'] = []
     let headline = `${message.to} handles ${message.name}`
     let lesson: string | null = null
+    let milestone = message.kind === 'player' ? 'You pull a lever' : null
     let nextId = world.nextMessageId
 
     const post = (m: Pick<Message, 'to' | 'kind' | 'name' | 'body'> & Partial<Message>, delay: number) => {
@@ -62,6 +63,7 @@ export class Kernel {
       },
       timer: (delay, name, body = null) => { post({ to: service.id, kind: 'timer', name, body }, delay) },
       say: (h, l) => { headline = h; lesson = l ?? null },
+      milestone: (title) => { milestone = title },
       read: async (what, call) => {
         const result = await this.readChain(world, call)
         reads.push({ to: call.to, what, result: result.ok ? result.data : `reverted: ${result.error}` })
@@ -73,7 +75,7 @@ export class Kernel {
     const queue = [...world.queue, ...sent].sort((a, b) => a.arrivesAt - b.arrivesAt || a.id - b.id)
     return {
       world: { ...world, tick: n, nextMessageId: nextId, queue, services: { ...world.services, [service.id]: state } },
-      tick: { n, now: world.now, service: service.id, message, headline, lesson, reads, sent },
+      tick: { n, now: world.now, service: service.id, message, headline, lesson, reads, sent, milestone },
     }
   }
 }

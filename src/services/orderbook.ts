@@ -64,6 +64,7 @@ export const orderbook: Service<State> = {
         insert('order_quotes', { order_uid: uid, quote_id: o.quoteId }),
       )
       state.waiting[id] = { step: 'insert', client: envelope(m), uid }
+      ctx.milestone('The order book accepts the order')
       return ctx.say(
         'The order book checks the signature, your balance and your approval, then stores the order.',
         'Anyone can recompute who signed from the order and the signature. No login is needed.',

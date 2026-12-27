@@ -293,9 +293,8 @@ export function route(from: string, to: string, site: string | null): Point[] | 
   return one && two ? [...one, ...two] : null
 }
 
-/** The road of one trade, as numbered on the map in my_notes, plus what comes after it. */
-export const CHAPTERS = [
-  'You ask for a price, solvers answer', 'You sign the order', 'The app sends the signed order', 'The order book saves it', 'Postgres wakes the autopilot',
-  'The auction goes to every driver', 'Solvers bid, the best score wins', 'The autopilot tells the winner to settle', 'The transaction goes into a block',
-  'Everyone reads the result on-chain', 'The circuit breaker compares promise and delivery', 'The week ends and solvers are paid',
+/** The steps every trade goes through, by the titles the services give them. Other steps can come in between. */
+export const ROAD = [
+  'You place an order', 'Solvers answer with a price', 'You sign the order', 'The order book accepts the order', 'The auction opens', 'The best bid wins',
+  'The winner signs a transaction', 'The contract decides', 'Everyone reads the result', 'The circuit breaker compares', 'The week ends, rewards are worked out',
 ]

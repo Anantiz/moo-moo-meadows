@@ -8,14 +8,25 @@ const HOUSES = new Map([...BUILDINGS, CHAIN].map((b) => [b.id, b]))
 const titleOf = (id: string) => HOUSES.get(id)?.title ?? id
 const time = (ms: number) => new Date(ms).toISOString().slice(11, 23)
 
-export function drawChapters(view: View, go: (to: string) => void) {
-  const seen = view.chapters.slice(0, view.cursor + 1)
-  const now = seen.findLast((c) => c !== null) ?? null
-  $('chapters').replaceChildren(...view.chapterNames.map((name, i) => {
-    const n = i + 1
-    return h('li', {}, h('button', { className: n === now ? 'now' : seen.includes(n) ? 'past' : '', title: 'Go to this step', onclick: () => go(`chapter-${n}`) }, h('i', {}, n), name))
-  }))
-  $('chapters').querySelector('.now')?.scrollIntoView({ block: 'nearest' })
+/** The major steps: those behind you, the one you are at, and the ones every trade still goes through. */
+export function drawSteps(view: View, go: (to: string) => void) {
+  const { steps, road } = view
+  const now = steps.findLast((s) => s.n <= view.cursor)
+  // Older trades fold away: the list starts at the latest order, or at a lever pulled just before it.
+  const trades = steps.flatMap((s, i) => (s.title === road[0] ? [i] : []))
+  const latest = trades.findLast((i) => steps[i]!.n <= view.cursor) ?? 0
+  const first = trades.indexOf(latest) > 0 ? latest : 0
+  const next = trades.find((i) => i > latest) ?? steps.length
+  const shown = steps.slice(first, next)
+  const reached = Math.max(-1, ...shown.map((s) => road.indexOf(s.title)))
+  const row = (cls: string, mark: string, title: string, note: string, to: string) => h('li', {}, h('button', { className: cls, onclick: () => go(to) }, h('i', {}, mark), h('span', {}, title), h('small', {}, note)))
+  $('steps').replaceChildren(
+    ...(first ? [row('', '…', `${first} earlier steps`, '', String(steps[first - 1]!.n))] : []),
+    ...shown.map((s, i) => row(s === now ? 'now' : s.n < view.cursor ? 'past' : '', String(first + i + 1), s.title, s.messages > 1 ? `${s.messages} messages` : '', String(s.n))),
+    ...(next < steps.length ? [row('', '…', `${steps.length - next} later steps`, '', String(steps[next]!.n))] : trades.length || !steps.length ? road.slice(reached + 1).map((title) => row('ahead', '·', title, '', `until:${title}`)) : []),
+  )
+  const at = $('steps').querySelector<HTMLElement>('.now')
+  if (at) $('more').scrollTop = Math.max(0, at.offsetTop - $('more').clientHeight / 2)
 }
 
 export function drawScore(view: View) {
@@ -75,12 +86,17 @@ export function drawCaption(view: View, go: (to: string) => void) {
   )
 }
 
-export function drawClock(view: View) {
-  $('clock').textContent = `tick ${view.cursor} of ${view.last} · ${time(view.now)} · block ${view.block.toLocaleString('en')} · state ${view.fingerprint.slice(0, 8)}`
+export type Pace = 'step' | 'message'
+export function drawClock(view: View, pace: Pace) {
+  const { steps, cursor, last } = view
+  const done = steps.filter((s) => s.n <= cursor).length
+  $('clock').replaceChildren(
+    h('b', {}, pace === 'step' ? `step ${done} of ${steps.length}` : `message ${cursor} of ${last}`),
+    ` · ${pace === 'step' ? `message ${cursor}` : `step ${done}`} · ${time(view.now)} · block ${view.block.toLocaleString('en')} · state ${view.fingerprint.slice(0, 6)}`)
   $('clock').title = `State fingerprint ${view.fingerprint}. Two moments with the same fingerprint are identical in every service, queue and contract.`
   const scrub = $<HTMLInputElement>('scrub')
-  scrub.max = String(view.last)
-  scrub.value = String(view.cursor)
+  scrub.max = String(pace === 'step' ? steps.length : last)
+  scrub.value = String(pace === 'step' ? done : cursor)
 }
 
 export type Tab = 'now' | 'messages' | 'state' | 'about'

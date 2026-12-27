@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
+import { ROAD } from '../src/atlas.ts'
 import { fingerprint } from '../src/kernel/kernel.ts'
 import { bids, open, until } from './helpers.ts'
 
@@ -12,11 +13,11 @@ test('a normal trade runs to the payout, and undoes to an identical start', asyn
   const seen = [game.view().fingerprint]
   const end = await until(game, (v) => {
     seen.push(v.fingerprint)
-    return v.quiet && v.chapters.includes(12)
+    return v.idle
   })
   const { minimum, delivered, missing, contract, breaker } = end.scoreboard!
   assert.deepEqual({ minimum, delivered, missing, contract, breaker }, { minimum: '2,982.39 USDC', delivered: '2,997.38 USDC', missing: null, contract: { accepted: true, reason: null }, breaker: 'valid' })
-  assert.deepEqual([...new Set(end.chapters)].filter((c) => c !== null).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], 'every step of the story happens')
+assert.deepEqual(end.steps.map((x) => x.title), [...ROAD, 'The reward arrives'], 'every step of the road happens, once and in order')
   assert.deepEqual((end.faces as any)['driver-daisy'].facts.at(-1), ['earned', '0.9993 COW'])
   assert.notEqual(await pools(), poolsBefore)
 
@@ -51,7 +52,7 @@ test('a broken promise: the contract accepts, CoW\'s validator objects', async (
 test('going back and making Bramble honest leads somewhere else', async (t) => {
   const { game } = await open(t, 'broken')
   const first = await until(game, (v) => v.scoreboard?.breaker === 'invalid')
-  await game.move('chapter-1')
+  await game.move(String(first.steps.find((x) => x.title === ROAD[0])!.n))
   await game.act('behaviour', { behaviour: 'honest' })
   assert.ok(game.view().last < first.last, 'the old future is gone')
   const second = await until(game, (v) => v.scoreboard?.breaker === 'valid')
@@ -85,7 +86,7 @@ test('the same actions give the same states in another process', async (t) => {
 test('jumps, and every building opens at every stage', async (t) => {
   const { BUILDINGS } = await import('../src/atlas.ts')
   const { game } = await open(t, 'broken')
-  for (const to of ['start', 'next-auction', 'next-block', 'chapter-11', 'previous-block', 'chapter-12', '3']) {
+  for (const to of ['start', 'next-auction', 'next-block', 'until:The circuit breaker compares', 'previous-block', 'previous-step', 'next-step', 'until:The week ends, rewards are worked out', '3']) {
     await game.move(to)
     for (const b of [...BUILDINGS, { id: 'chain', reality: 'simplified' }]) {
       const inside = await game.inspect(b.id)
@@ -94,4 +95,21 @@ test('jumps, and every building opens at every stage', async (t) => {
   }
   assert.equal(game.timeline.cursor, 3)
   await assert.rejects(game.move('sideways'))
+})
+
+test('major steps stop where something matters, and an idle world stays put', async (t) => {
+  const { game } = await open(t, 'broken')
+  const titles: string[] = []
+  for (;;) {
+    const v = await game.move('next-step')
+    if (v.notice) break
+    titles.push(v.tick!.milestone!)
+  }
+  assert.deepEqual(titles, [
+    'You change how Bramble behaves', ...ROAD.slice(0, 5), 'Bramble promises more than it will pay', ...ROAD.slice(5, 10), 'The solver loses its place', ROAD[10],
+  ])
+  const v = game.view()
+  assert.equal(v.cursor, v.last, 'looking ahead in vain leaves no empty ticks behind')
+  while (game.timeline.cursor) await game.move('previous-step')
+  assert.equal((await game.move('until:The best bid wins')).tick!.milestone, 'The best bid wins')
 })

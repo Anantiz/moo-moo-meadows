@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { decodeFunctionResult, encodeFunctionData, type Hex } from 'viem'
-import { BUILDINGS, CHAIN, CHAPTERS } from './atlas.ts'
+import { BUILDINGS, CHAIN, ROAD } from './atlas.ts'
 import { ACCOUNTS, ALLOWLIST, LABELS, SETTLEMENT, TOKENS, USDC, WETH } from './chain/addresses.ts'
 import { allowlistAbi } from './chain/evm.ts'
 import { diff, fingerprint } from './kernel/kernel.ts'
@@ -11,7 +11,7 @@ import { Timeline } from './kernel/timeline.ts'
 import type { Message } from './kernel/types.ts'
 import type { ChainState } from './services/chain.ts'
 import { BEHAVIOURS, type Pool } from './services/solvers.ts'
-import { chapters, scoreboard } from './story.ts'
+import { idle, scoreboard, steps } from './story.ts'
 import { createSetup, type Setup } from './world.ts'
 
 const ONE_WETH = (10n ** 18n).toString()
@@ -23,10 +23,12 @@ const STORIES: Record<string, Act[]> = {
   free: [],
 }
 
+/** How many ticks to look ahead for the next major step. An empty accounting week takes about ten. */
+const AHEAD = 120
+
 export class Game {
   timeline!: Timeline
   story = 'normal'
-  private chapterOf: (number | null)[] = []
   private readonly setup: Setup
   constructor(setup: Setup) { this.setup = setup }
 
@@ -34,7 +36,6 @@ export class Game {
     if (!(story in STORIES)) throw new Error('no such story')
     this.story = story
     this.timeline = new Timeline(this.setup.kernel, this.setup.genesis)
-    this.chapterOf = []
     for (const act of STORIES[story]!) await this.timeline.act(...act)
     this.timeline.cursor = 0
     return this.view()
@@ -50,7 +51,6 @@ export class Game {
       if (!(body.behaviour in BEHAVIOURS)) throw new Error('unknown behaviour')
       await this.timeline.act('driver-bramble', 'set behaviour', { behaviour: body.behaviour })
     } else throw new Error('unknown lever')
-    this.chapterOf.length = Math.min(this.chapterOf.length, this.timeline.cursor)
     return this.view()
   }
 
@@ -72,13 +72,19 @@ export class Game {
         t.cursor = from
         notice = 'No auction is coming: there is no open order. Place one with the levers.'
       }
-    } else if (/^chapter-\d+$/.test(to)) {
-      const wanted = Number(to.slice(8))
-      const at = () => { chapters(t.frames, this.chapterOf); return this.chapterOf.slice(0, t.frames.length).indexOf(wanted) }
-      const from = t.cursor
-      for (let i = 0; i < 150 && at() < 0; i++) { t.cursor = t.frames.length - 1; await t.forward() }
-      if (at() < 0) notice = 'The world does not get there from here. Is there an order to trade?'
-      t.cursor = at() < 0 ? from : at()
+    } else if (to === 'next-step' || to.startsWith('until:')) {
+      // Runs ahead to a major step. If there is none, the world is left as it was.
+      const [from, known] = [t.cursor, t.frames.length]
+      const wanted = to === 'next-step' ? null : to.slice(6)
+      const there = () => t.current.tick?.milestone != null && (wanted === null || t.current.tick.milestone === wanted)
+      do await t.forward(); while (!there() && t.cursor < from + AHEAD)
+      if (!there()) {
+        t.cursor = from
+        t.frames.length = known
+        notice = 'Nothing more is going to happen: there is no open order. Place one with the levers, or go back.'
+      }
+    } else if (to === 'previous-step') {
+      while (t.back() && t.current.tick && !t.current.tick.milestone);
     } else if (/^\d+$/.test(to)) t.cursor = Math.min(Number(to), t.frames.length - 1)
     else throw new Error('unknown move')
     return { ...this.view(), notice }
@@ -87,13 +93,12 @@ export class Game {
   view() {
     const { frames, cursor } = this.timeline
     const { world, tick } = frames[cursor]!
-    chapters(frames, this.chapterOf)
     const before = cursor > 0 ? frames[cursor - 1]!.world : null
     const chain = world.services.chain as ChainState
     const faces = Object.fromEntries([...this.setup.services].map(([id, s]) => [id, s.face(world.services[id], world.now)]))
     return {
       story: this.story, cursor, last: frames.length - 1, now: world.now, block: chain.height, fingerprint: fingerprint(world),
-      chapters: this.chapterOf.slice(0, frames.length), chapterNames: CHAPTERS,
+      steps: steps(frames), road: ROAD,
       tick: tick && {
         ...tick, message: light(tick.message), sent: tick.sent.map(light),
         changes: diff(before!.services[tick.service], world.services[tick.service]),
@@ -110,8 +115,7 @@ export class Game {
       behaviour: world.services['driver-bramble'].behaviour as string,
       behaviours: BEHAVIOURS as Record<string, string>,
       tokens: Object.fromEntries(Object.entries(TOKENS).map(([address, t]) => [t.symbol, { address, decimals: t.decimals }])),
-      /** Nothing is on its way and no order is open: only the clocks still tick. */
-      quiet: world.queue.every((m) => m.kind === 'timer' && m.from === m.to) && !world.services.autopilot.auction && !chain.mempool.length && !chain.building,
+      idle: idle(frames, world, cursor),
       notice: null as string | null,
     }
   }

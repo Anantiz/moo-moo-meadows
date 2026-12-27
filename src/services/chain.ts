@@ -63,6 +63,7 @@ export const makeChain = (evm: Evm): Service<ChainState> => ({
 
 function describe(tx: MinedTx, ctx: Context) {
   if (tx.to === SETTLEMENT) {
+    ctx.milestone('The contract decides')
     if (tx.status === 'reverted')
       return ctx.say(
         `The settlement contract refuses ${who(tx.from)}'s transaction: "${tx.revertReason}". Everything it did is undone.`,
@@ -76,9 +77,11 @@ function describe(tx: MinedTx, ctx: Context) {
   }
   if (tx.to === ALLOWLIST) {
     const removed = tx.logs.find((l) => l.event === 'SolverRemoved')
+    if (removed) ctx.milestone('The solver loses its place')
     return ctx.say(removed ? `${who(removed.args.solver)} is taken off the solver allowlist.` : 'The allowlist changed.', 'From now on the settlement contract refuses every transaction it sends.')
   }
   const transfer = tx.logs.find((l) => l.event === 'Transfer')
+  if (tx.from === ACCOUNTS.safe.address.toLowerCase()) ctx.milestone('The reward arrives')
   ctx.say(transfer ? `${who(tx.from)} sends ${amount(transfer.args.value, transfer.address, 4)} to ${who(transfer.args.to)}.` : 'A transaction is executed.')
 }
 

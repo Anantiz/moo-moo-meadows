@@ -75,6 +75,7 @@ function makeDriver(solver: Solver): Service<DriverState> {
       if (m.kind === 'player') {
         if (state.runs !== 'its own driver') return ctx.say(`${name} runs CoW's driver, which cannot be told to cheat.`)
         state.behaviour = m.body.behaviour
+        ctx.milestone(`You change how ${name} behaves`)
         return ctx.say(`You change how ${name} behaves. ${BEHAVIOURS[state.behaviour]}.`, 'Nobody else in the world is told.')
       }
       if (m.name === 'pools') {
@@ -104,6 +105,7 @@ function makeDriver(solver: Solver): Service<DriverState> {
         const [uid] = Object.keys(solution.delivers)
         const lied = solution.delivers[uid!] !== solution.promises[uid!]
         const buy = solution.plan.buyToken
+        ctx.milestone('The winner signs a transaction')
         return ctx.say(
           lied
             ? `${name} signs a transaction that delivers ${amount(solution.delivers[uid!]!, buy)}, not the ${amount(solution.promises[uid!]!, buy)} it promised.`
@@ -153,6 +155,7 @@ function makeDriver(solver: Solver): Service<DriverState> {
       if (!first) return ctx.say(`${name} finds nothing that beats the limits and bids nothing.`)
       const [uid] = Object.keys(first.promises)
       const promise = amount(first.promises[uid!]!, first.plan.buyToken)
+      if (first.promises[uid!] !== first.delivers[uid!]) ctx.milestone(`${name} promises more than it will pay`)
       ctx.say(
         first.promises[uid!] === first.delivers[uid!]
           ? `${name}'s driver builds the transaction, tries it out on the current chain and bids ${promise}.`

@@ -141,6 +141,7 @@ const payouts: Service<{ weeks: { period: any; lines: PayoutLine[] }[] }> = {
       if (l.cow !== '0') return `${name} earned ${units(l.cappedEth, 18, 6)} ETH, paid as ${amount(l.cow, COW, 4)}`
       return `${name} gets nothing: ${l.note}`
     })
+    ctx.milestone('The week ends, rewards are worked out')
     ctx.say(`${say.join('. ')}.`, pay.length ? 'The reward is how much better the auction went because this solver took part, capped at half the protocol fee.' : undefined)
   },
   face: (s) => {

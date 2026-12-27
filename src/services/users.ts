@@ -33,6 +33,7 @@ export const wallet: Service<WalletState> = {
       const signature = await ACCOUNTS.user.signTypedData(typed)
       state.signed.push({ hash: keccak256(signature), order })
       ctx.reply({ signature })
+      ctx.milestone('You sign the order')
       ctx.say(
         `You sign: sell ${amount(order.sellAmount, order.sellToken)} for at least ${amount(order.buyAmount, order.buyToken)}.`,
         'Signing sends nothing to the blockchain and costs nothing. That minimum is the only promise the contract will enforce for you.',
@@ -74,6 +75,7 @@ export const cowswap: Service<AppState> = {
         appData: APP_DATA, appDataHash: keccak256(stringToHex(APP_DATA)), priceQuality: 'optimal', signingScheme: 'eip712',
       })
       state.waiting[id] = { step: 'quote', draft }
+      ctx.milestone('You place an order')
       ctx.say(`You ask CoW Swap to sell ${amount(draft.sellAmount, draft.sellToken)} for ${TOKENS[draft.buyToken]!.symbol}.`, 'The app first asks the protocol what a fair price is.')
       return
     }
@@ -93,6 +95,7 @@ export const cowswap: Service<AppState> = {
       const id = ctx.send('wallet', 'rpc', 'eth_signTypedData_v4', { primaryType: 'Order', message: order })
       state.waiting[id] = { step: 'signature', order, quoteId }
       state.orders.push({ uid: '', order, quotedBuy: quote.buyAmount, status: 'waiting for signature', receivedBuy: null })
+      ctx.milestone('Solvers answer with a price')
       ctx.say(
         `The quote is ${amount(quote.buyAmount, quote.buyToken)}. The app sets your minimum ${job.draft!.slippageBps / 100}% lower: ${amount(minimum, quote.buyToken)}.`,
         'The quote is an estimate. The minimum is what you will sign.',

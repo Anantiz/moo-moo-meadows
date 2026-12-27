@@ -53,6 +53,8 @@ export interface Tick {
   /** Read-only looks at the chain made while handling the message. */
   reads: { to: string; what: string; result: string }[]
   sent: Message[]
+  /** The name of the step this tick completes, when it is one worth stopping at. */
+  milestone: string | null
 }
 
 export interface Context {
@@ -66,6 +68,8 @@ export interface Context {
   /** Wakes the same service later. */
   timer(delay: number, name: string, body?: any): void
   say(headline: string, lesson?: string): void
+  /** Marks this tick as a major step. Use it once per tick at most, for what a newcomer must not miss. */
+  milestone(title: string): void
   /** Reads the chain as of the latest block. `what` is for the viewer. */
   read(what: string, call: { from?: string; to: string; data: string }): Promise<{ ok: boolean; data: string; error: string | null }>
 }

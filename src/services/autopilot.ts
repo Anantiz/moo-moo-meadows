@@ -138,6 +138,7 @@ async function startAuction(state: State, ctx: Context, rows: any[]) {
   state.auction = auction
   state.phase = auction.invited.length ? 'collecting bids' : 'waiting for orders'
   const who = auction.excluded.length ? ` ${auction.excluded.join(' and ')} is no longer on the allowlist and is left out.` : ''
+  ctx.milestone('The auction opens')
   ctx.say(`Auction ${id} opens with ${plural(orders.length, 'order')}. The autopilot asks ${auction.invited.join(' and ')} for a bid.${who}`, 'Every solver receives the same auction at the same moment, and none sees the bids of the others.')
 }
 
@@ -173,6 +174,7 @@ function chooseWinner(state: State, ctx: Context) {
   const nameOf = (driver: string) => SOLVER_NAMES[SOLVERS.find((s) => driverOf(s) === driver)!]
   const scores = ranked.map((b) => `${nameOf(b.driver)} ${units(b.score, 18, 5)}`).join(', ')
   const dropped = discarded.length ? ` ${discarded.map((d) => nameOf(d.bid.driver)).join(', ')} bid below the limit and was dropped.` : ''
+  ctx.milestone('The best bid wins')
   ctx.say(
     `${winners.map((w) => nameOf(w.driver)).join(' and ')} wins the auction and must settle by block ${blockNo(deadline)}. Scores in ETH: ${scores}.${dropped}`,
     'The highest score wins. A score is what users gain beyond their minimum, plus the protocol fee, going by what the solver promised.',
@@ -212,6 +214,7 @@ function onBlock(state: State, ctx: Context) {
     loadOrders(state, ctx)
     notes.push(`still has ${plural(state.openOrders.length, 'open order')} and starts over`)
   }
+  if (settlements.length) ctx.milestone('Everyone reads the result')
   ctx.say(
     notes.length ? `The autopilot ${notes.join('. It ')}.` : `Block ${blockNo(number)} holds nothing for the autopilot.`,
     settlements.length ? 'It records that the trade happened and how much moved. It does not compare that with the promise.' : undefined,

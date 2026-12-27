@@ -1,45 +1,32 @@
-// Reads the world for the viewer: which chapter a tick belongs to, and the scoreboard of a trade.
+// Reads the world for the viewer: its major steps, and the scoreboard of a trade.
 // Nothing in the world depends on this file.
+import { ROAD } from './atlas.ts'
 import type { Frame } from './kernel/timeline.ts'
-import type { Message, World } from './kernel/types.ts'
+import type { World } from './kernel/types.ts'
 import type { ChainState } from './services/chain.ts'
 import type { Check } from './services/oversight.ts'
 import { LABELS, SETTLEMENT } from './chain/addresses.ts'
 import { amount } from './services/common.ts'
 
-/** Chapter 1 to 12, or null. A tick without a chapter of its own inherits the one that caused it. */
-export function chapters(frames: Frame[], known: (number | null)[]): (number | null)[] {
-  for (let i = known.length; i < frames.length; i++) {
-    const { tick, world } = frames[i]!
-    known.push(tick ? ownChapter(tick.message, world, tick.service) ?? (tick.message.from === 'chain' && tick.service === 'chain' ? null : known[tick.message.cause] ?? null) : null)
-  }
-  return known
+/** The major steps so far, and how many messages each one took. */
+export function steps(frames: Frame[]): { n: number; title: string; messages: number }[] {
+  let from = 0
+  return frames.flatMap(({ tick }, n) => {
+    if (!tick?.milestone) return []
+    const step = { n, title: tick.milestone, messages: n - from }
+    from = n
+    return [step]
+  })
 }
-function ownChapter(m: Message, world: World, service: string): number | null {
-  const request = m.kind === 'http'
-  if (m.name === 'click Swap') return 1
-  if (m.name === 'eth_signTypedData_v4') return 2
-  if (m.name === 'POST /api/v1/orders' && request) return 3
-  if (m.kind === 'sql' && m.body.statements?.some((s: any) => s.op === 'insert' && s.table === 'orders')) return 4
-  if (m.kind === 'notify') return 5
-  if (m.name === 'POST /solve' && request && service.startsWith('driver')) return 6
-  if (service === 'autopilot' && (m.name === 'POST /solve' || m.name === 'all bids are in')) return 7
-  if (m.name === 'POST /settle' && request) return 8
-  if (m.name === 'the week is over') return 12
-  if (m.name === 'check the order') return 10
-  if (service === 'chain') {
-    const chain = world.services.chain as ChainState
-    const txs = m.name === 'eth_sendRawTransaction' ? chain.mempool.slice(-1) : [...chain.mempool, ...(chain.building?.transactions ?? (m.name === 'seal' ? chain.blocks.at(-1)!.transactions : []))]
-    const [tx] = txs
-    return tx ? { settle: 9, removeSolver: 11, transfer: 12 }[tx.method] ?? null : null
-  }
-  if (m.kind === 'block') {
-    if (service === 'breaker') return 11
-    if (m.body.cowReceived) return 12
-    const block = (world.services.chain as ChainState).blocks.find((b) => b.number === m.body.number)
-    return block?.transactions.some((t) => t.settle) ? 10 : null
-  }
-  return null
+
+/** True at the end of the known future, when only the clocks still tick: no message on its way, no open order, everybody paid. */
+export function idle(frames: Frame[], { queue, services }: World, cursor: number): boolean {
+  if (cursor < frames.length - 1) return false
+  const chain = services.chain as ChainState
+  if (services.autopilot.auction || services.autopilot.openOrders.length || chain.mempool.length || chain.building) return false
+  if (!queue.every((m) => m.kind === 'timer' && m.from === m.to)) return false
+  const titles = steps(frames.slice(0, cursor + 1)).map((s) => s.title)
+  return titles.lastIndexOf(ROAD.at(-1)!) >= titles.lastIndexOf(ROAD[0]!)
 }
 
 /** All amounts are written out for people. The raw numbers are in the state of the services. */
