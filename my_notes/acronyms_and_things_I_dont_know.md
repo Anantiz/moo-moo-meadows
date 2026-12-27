@@ -13,6 +13,7 @@ TVL: Total value locked
 ECDSA: Elliptic Curve Digital Signature Algorithm
 RWA: Real World Asset
 TWAP: Time Weighted Average Price
+EBBO: Ethereum's Best Bid and Offer
 
 (Guys wtf with this shit tones of acronyms btw, feels like I'm doing government forms)
 
@@ -92,6 +93,30 @@ mev-geth, mev-relay; "transaction bundles" (Flashbots specific ; != batch). But 
 mev-boost is the proof-of-stake version
 
 mev-share; SUAVE (to protect from major token-holder that risk centralizing the system)
+
+
+## Ethereum model
+
+No separate "contracts table" — every address is an entry in the global state trie with the same 4 fields. "User" vs "contract" = is `codeHash` the empty-string hash?
+
+| Field | EOA | Contract Account |
+|---|---|---|
+| **nonce** | tx count | contract-creation count |
+| **balance** | ETH in Wei (1 ETH = 10^18) | same |
+| **codeHash** | hash of empty string (no code) | hash of deployed bytecode |
+| **storageRoot** | empty trie | its own storage trie |
+
+*A trie (prefix tree) is a tree where each node's position is determined by the path to it, not by insertion order, Ethereum uses a Merkle Patricia Trie (MPT)*
+
+Global state = `address → {nonce, balance, codeHash, storageRoot}`, committed via one Merkle Patricia Trie; root (`stateRoot`) in block header.
+
+**EOA** (Externally Owned Account): private-key-controlled wallet. No code/storage. Only EOAs originate txs & pay gas. Addr = pubkey → Keccak-256 → last 20 bytes.
+
+**CA** (Contract Account): account with populated `code`. Can't originate txs — only reacts to calls. Own storage trie; `SLOAD`/`SSTORE` scoped to `address(this)` (can't read another contract's storage directly — only via `CALL`). Addr can exist/funded pre-deployment (CREATE2/counterfactual). Code inspectable at runtime (`EXTCODESIZE`/`EXTCODECOPY`) — it's just a field.
+
+**Why no separate code table?** `codeHash` lives *in* the account, committed by `stateRoot` — nodes verify "addr's code is X" from the state trie alone; a side table needs a 2nd commitment + cross-refs. Storage is per-account by necessity (separate trie per account).
+
+**TL;DR:** contract = account whose `code` field is populated.
 
 
 ## Understanding *Cloned Repos edition*

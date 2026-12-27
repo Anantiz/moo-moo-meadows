@@ -195,4 +195,25 @@ I'm going to do a big-big drawing of the entire CoW-Protocol/CoW-swap Ecosystem/
 https://github.com/cowprotocol/services Seems very relevant to the whole op.
 
 ## Sunday 27 Dec
+
+## 9:00
 Familly gathering and all did scrape off much of my time these last days and I've been quite distracted, but today is the day things get real. I'm a man of my word, so watch.
+
+## 10:00
+OffchainSet"tlementData: The thing the Solver said it would do
+OnchainSettlementData: What actually happened
+The validator compares promise and delivery
+
+GPv2Settlement is a "contract" written in solidity, has a 'settle()' function
+
+"""
+Order (user signs) → bid (solver promises) → transaction (solver signs) → settlement (it executes in a block).
+"""
+
+Cloning the contracts Repo to inspect all that.
+
+etherscan: "explore and search the Ethereum blockchain for transactions, addresses, tokens, prices and other activities"
+
+Dune is for Big-Data and etherscan for per-case.
+
+[competition_rules](https://github.com/cowprotocol/docs/blob/main/docs/cow-protocol/reference/core/auctions/competition_rules.md)
