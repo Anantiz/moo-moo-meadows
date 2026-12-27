@@ -167,6 +167,8 @@ const MESSAGES: Record<string, Real> = {
   'orderbook > cowswap reply POST /api/v1/orders': { places: [app('modules/tradeFlow/services/swapFlow/index.ts:51 swapFlow', 'shows the order as open')], doc: orderApi },
   'orderbook > postgres sql INSERT': { places: [
     rust('database/src/orders.rs:218 insert_order', 'INSERT INTO orders'),
+    rust('database/src/app_data.rs:7 insert', 'INSERT INTO app_data'),
+    rust('database/src/orders.rs:493 insert_quote', 'INSERT INTO order_quotes'),
     rust('database/src/quotes.rs:73 save', 'INSERT INTO quotes'),
     at('services', 'database/sql/V094__add_order_notification_trigger.sql:3 notify_new_order', 'the trigger that wakes the autopilot'),
   ], doc: doc('tutorials/arbitrate/orderbook', 'Order book', 'Read "Placing orders" for what is checked before a row is written.') },
@@ -205,7 +207,9 @@ const MESSAGES: Record<string, Real> = {
   ], doc: arbitration },
   'autopilot > postgres sql INSERT': { places: [
     rust('database/src/auction.rs:41 insert_auction_with_id', 'INSERT INTO auctions'),
+    rust('database/src/auction.rs:76 save', 'INSERT INTO competition_auctions'),
     rust('database/src/solver_competition_v2.rs:253 save', 'INSERT INTO proposed_solutions, proposed_trade_executions'),
+    rust('database/src/reference_scores.rs:17 insert', 'INSERT INTO reference_scores'),
     rust('database/src/settlement_executions.rs:22 insert', 'INSERT INTO settlement_executions'),
     rust('database/src/events.rs:113 insert_trade', 'INSERT INTO trades'),
     rust('database/src/events.rs:134 insert_settlement', 'INSERT INTO settlements'),
@@ -289,12 +293,17 @@ const MESSAGES: Record<string, Real> = {
   ], doc: accountingDoc },
 }
 
-/** What the real counterpart does with a message. */
-export function realOf(m: Pick<Message, 'from' | 'to' | 'kind' | 'name'>): Real {
+/** What the real counterpart does with a message. Of several INSERTs it names those for the tables at hand. */
+export function realOf(m: Pick<Message, 'from' | 'to' | 'kind' | 'name' | 'body'>): Real {
+  const tables: string[] = m.kind === 'sql' ? (m.body?.statements ?? []).flatMap((s: any) => s.table ?? []) : []
+  const fits = (p: Place) => {
+    const names = /^INSERT INTO (.*)$/.exec(p.does)?.[1]?.split(', ')
+    return !names || !tables.length || names.some((n) => tables.includes(n))
+  }
   const [from, to] = [roleOf(m.from), roleOf(m.to)]
   for (const a of [from, '*']) for (const kind of [m.kind, '*']) for (const name of [m.name, '*']) {
     const found = MESSAGES[`${a} > ${to} ${kind} ${name}`]
-    if (found) return found
+    if (found) return { ...found, places: found.places.filter(fits) }
   }
   return { places: [], differs: 'Nobody has written down yet what the real counterpart is.' }
 }

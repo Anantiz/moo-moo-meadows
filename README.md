@@ -21,16 +21,26 @@ the browser closed). With direnv, run `direnv allow` once.
 
 | | |
 |---|---|
-| `→` `←` | one tick forward, one tick back |
+| `→` `←` | next step, previous step |
+| `M` | switch between major steps and single messages (`Shift` + arrow borrows the other for one move) |
 | `space` | play or pause |
 | `N` `A` | next block, next auction |
 | `Home` | back to the start |
-| click a building | look inside: numbers, messages, raw state |
+| `C` | make the console bigger or smaller |
+| Explanation | say what every field is |
+| click a building | look inside: numbers, messages, raw state, and a link to the real code |
 | Levers | place an order, change how the solver Bramble behaves |
 
 Start with **A broken promise** and ask yourself who could have noticed.
 
+The console at the bottom right writes down every message the way a developer would see it: the
+request, the answer, the calls between contracts, and the file and line in CoW's repositories that
+does the same job.
+
 ## Work on it
+
+A new field gets its sentence in `src/explain.ts`. A new kind of message gets its one-line content in
+`src/console.ts` and its counterpart in CoW's code in `src/real.ts`. The tests name what is missing.
 
 `npm ci && npm test` runs the stories, compares fingerprints and checks message shapes against CoW's
 `openapi.yml`. `npm run check` checks types. What was asked and why it is built this way:
