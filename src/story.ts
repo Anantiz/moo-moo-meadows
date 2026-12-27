@@ -1,6 +1,7 @@
 // Reads the world for the viewer: its major steps, and the scoreboard of a trade.
 // Nothing in the world depends on this file.
 import { ROAD } from './atlas.ts'
+import type { Kernel } from './kernel/kernel.ts'
 import type { Frame } from './kernel/timeline.ts'
 import type { World } from './kernel/types.ts'
 import type { ChainState } from './services/chain.ts'
@@ -19,6 +20,20 @@ export function steps(frames: Frame[]): { n: number; title: string; messages: nu
     from = n
     return [step]
   })
+}
+
+/** How far to rehearse. A trade is over in about eighty messages; a big market day takes a few hundred. */
+const REHEARSAL = 300
+export interface Plan { steps: { n: number; title: string }[]; /** The last message. */ end: number; /** False while an order nobody can fill keeps the auctions going. */ ends: boolean }
+
+/** What happens from here on if nobody touches a lever. The same world always does the same thing, so
+ *  a rehearsal on the side tells how many steps there will be. Its frames are thrown away. */
+export async function rehearse(known: Frame[], kernel: Pick<Kernel, 'step'>): Promise<Plan> {
+  const frames = [...known]
+  const limit = frames.length + REHEARSAL
+  const over = () => idle(frames, frames.at(-1)!.world, frames.length - 1)
+  while (!over() && frames.length < limit) frames.push(await kernel.step(frames.at(-1)!.world))
+  return { steps: steps(frames).map(({ n, title }) => ({ n, title })), end: frames.length - 1, ends: over() }
 }
 
 /** True at the end of the known future, when only the clocks still tick: no message on its way, no open order, everybody paid. */

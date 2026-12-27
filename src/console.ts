@@ -134,14 +134,24 @@ export function wire(m: Message): string {
   return `you: ${m.name}`
 }
 
-/** One line of the console. */
+/** A message as its sender writes it down, before anybody has received it. */
+export const sentLine = (m: Message) => ({
+  now: m.sentAt, milestone: null, from: m.from, to: m.to, site: m.site, kind: m.kind, name: m.name, status: overHttp(m) ? m.status : null,
+  wire: wire(m), ...card(m), place: realOf(m).places[0] ?? null,
+})
+
+/** One line of the log. A frame never changes, so its line is written once. */
 export function line(frame: Frame) {
+  let known = lines.get(frame)
+  if (!known) lines.set(frame, known = write(frame))
+  return known
+}
+const lines = new WeakMap<Frame, ReturnType<typeof write>>()
+function write(frame: Frame) {
   const { message: m, ...t } = frame.tick!
-  const [place] = realOf(m).places
   const tx = ran(frame)
   return {
-    n: t.n, now: t.now, milestone: t.milestone, from: m.from, to: m.to, site: m.site, kind: m.kind, name: m.name, status: overHttp(m) ? m.status : null,
-    wire: wire(m), ...card(m), place: place ?? null,
+    ...sentLine(m), now: t.now, milestone: t.milestone, lesson: t.lesson,
     ...(tx && {
       wire: `${name(tx.to)}.${tx.method}(${decodeCall(tx.input).args.map((a) => (Array.isArray(a) ? `[${a.length}]` : String(a))).join(', ')})`,
       gist: `The transaction of ${name(tx.from)} runs: ${plural(tx.trace.length, 'call')}, ${plural(tx.logs.length, 'event')}. ${tx.status === 'success' ? 'It goes through.' : `Refused: "${tx.revertReason}"`}`,
@@ -157,7 +167,7 @@ export function detail(frames: Frame[], n: number) {
   const { message, service, headline, lesson, reads, sent } = tick!
   const tx = ran(frames[n]!)
   return {
-    ...line(frames[n]!), headline, lesson, service, message, real: realOf(message),
+    ...line(frames[n]!), n, headline, lesson, service, message, real: realOf(message),
     reads: reads.map((r) => ({ ...r, contract: name(r.to) })),
     changes: diff(frames[n - 1]!.world.services[service], world.services[service]),
     sent: sent.map((m) => ({ id: m.id, to: m.to, site: m.site, kind: m.kind, wire: wire(m), delay: m.arrivesAt - m.sentAt, ...card(m) })),

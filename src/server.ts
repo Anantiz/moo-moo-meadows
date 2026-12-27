@@ -3,12 +3,13 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { decodeFunctionResult, encodeFunctionData, type Hex } from 'viem'
-import { BUILDINGS, CHAIN, ROAD } from './atlas.ts'
-import { card, detail, line, readable } from './console.ts'
+import { BUILDINGS, CHAIN } from './atlas.ts'
+import { card, detail, line, readable, sentLine } from './console.ts'
 import { ACCOUNTS, ALLOWLIST, LABELS, POOLS, SETTLEMENT, TOKENS, TRADERS, USDC, WETH, type Trader } from './chain/addresses.ts'
 import { allowlistAbi } from './chain/evm.ts'
 import { diff, fingerprint } from './kernel/kernel.ts'
-import { Timeline } from './kernel/timeline.ts'
+import { Timeline, type Frame } from './kernel/timeline.ts'
+import { ledger } from './ledger.ts'
 import type { Message } from './kernel/types.ts'
 import type { ChainState } from './services/chain.ts'
 import { NATIVE_PRICES } from './services/autopilot.ts'
@@ -16,7 +17,7 @@ import { PROTOCOL_FEE_BPS, SOLVER_NAMES, SOLVERS, TWO_SOLVERS, type Solver } fro
 import { BEHAVIOURS, type HouseState } from './services/solvers.ts'
 import type { Intent } from './services/users.ts'
 import { ALL, think, type Strategy } from './solver/strategies.ts'
-import { basket, idle, scoreboard, steps } from './story.ts'
+import { basket, idle, rehearse, scoreboard, steps, type Plan } from './story.ts'
 import { createSetup, type Setup } from './world.ts'
 
 const ONE_WETH = (10n ** 18n).toString()
@@ -52,10 +53,13 @@ function readStrategies(body: any): Strategy[] {
 
 /** How many ticks to look ahead for the next major step. An empty accounting week takes about ten. */
 const AHEAD = 120
+/** The most lines the log window gets at once. */
+const LINES = 400
 
 export class Game {
   timeline!: Timeline
   story = 'normal'
+  private plan: Plan = { steps: [], end: 0, ends: true }
   private readonly setup: Setup
   constructor(setup: Setup) { this.setup = setup }
 
@@ -65,6 +69,7 @@ export class Game {
     this.timeline = new Timeline(this.setup.kernel, this.setup.startWith(SOLVERS_IN[story] ?? TWO_SOLVERS))
     for (const act of STORIES[story]!) await this.timeline.act(...act)
     this.timeline.cursor = 0
+    this.plan = await rehearse(this.timeline.frames, this.setup.kernel)
     return this.view()
   }
 
@@ -84,6 +89,7 @@ export class Game {
       if (now.join() !== strategies.join()) await this.timeline.act('engine-buttercup', 'set strategies', { strategies })
       await this.timeline.act('cowswap', 'place intents', { intents })
     } else throw new Error('unknown lever')
+    this.plan = await rehearse(this.timeline.frames, this.setup.kernel)
     return this.view()
   }
 
@@ -118,11 +124,10 @@ export class Game {
         t.cursor = from
         notice = 'No auction is coming: there is no open order. Place one with the levers.'
       }
-    } else if (to === 'next-step' || to.startsWith('until:')) {
+    } else if (to === 'next-step') {
       // Runs ahead to a major step. If there is none, the world is left as it was.
       const [from, known] = [t.cursor, t.frames.length]
-      const wanted = to === 'next-step' ? null : to.slice(6)
-      const there = () => t.current.tick?.milestone != null && (wanted === null || t.current.tick.milestone === wanted)
+      const there = () => t.current.tick?.milestone != null
       do await t.forward(); while (!there() && t.cursor < from + AHEAD)
       if (!there()) {
         t.cursor = from
@@ -131,7 +136,12 @@ export class Game {
       }
     } else if (to === 'previous-step') {
       while (t.back() && t.current.tick && !t.current.tick.milestone);
-    } else if (/^\d+$/.test(to)) t.cursor = Math.min(Number(to), t.frames.length - 1)
+    } else if (/^\d+$/.test(to)) {
+      // A message nobody has seen yet can be reached too, as long as it is in the plan.
+      const n = Math.min(Number(to), Math.max(this.plan.end, t.frames.length - 1))
+      t.cursor = Math.min(n, t.frames.length - 1)
+      while (t.cursor < n) await t.forward()
+    }
     else throw new Error('unknown move')
     return { ...this.view(), notice }
   }
@@ -146,8 +156,7 @@ export class Game {
     return {
       story: this.story, cursor, last: frames.length - 1, now: world.now, block: chain.height, fingerprint: fingerprint(world),
       steps: steps(frames),
-      // Whoever names a minimum has no need to ask for a price.
-      road: sent?.named ? ROAD.filter((title) => title !== 'Solvers answer with a price') : ROAD,
+      plan: this.plan,
       tick: tick && {
         ...tick, message: light(tick.message), sent: tick.sent.map(light),
         changes: diff(before!.services[tick.service], world.services[tick.service]),
@@ -156,11 +165,13 @@ export class Game {
         trace: tick.message.name === 'execute' ? contractTour(chain) : [],
         card: card(tick.message),
       },
-      log: cursor ? this.log(cursor).lines : [],
+      /** Who wrote to whom since the last major step, for the roads on the map. */
+      trail: this.trail(cursor),
       queue: world.queue.map(light),
       faces: { ...faces, ...this.contractFaces(world.services), ...sleeping(world.services.autopilot.drivers) },
       blocks: chain.blocks.slice(-8).map((b) => ({ number: b.number, transactions: b.transactions.map((t) => ({ method: t.method, ok: t.status === 'success' })) })),
       building: chain.building !== null,
+      ledger: ledger(world),
       waiting: [...(chain.building?.transactions ?? []), ...chain.mempool].map((t) => t.method),
       scoreboard: scoreboard(world), basket: sent,
       house: { awake: world.services.autopilot.drivers.includes('buttercup') as boolean, strategies: world.services['engine-buttercup'].strategies as Strategy[] },
@@ -175,13 +186,38 @@ export class Game {
     }
   }
 
-  /** The ticks up to `to`, back to the major step before them, as lines of the console. */
-  log(to: number) {
+  private trail(to: number) {
     const { frames } = this.timeline
-    if (!Number.isInteger(to) || to < 1 || to >= frames.length) throw new Error('no such tick')
     let first = to
     while (first > 1 && !frames[first - 1]!.tick!.milestone && to - first < 60) first--
-    return { lines: frames.slice(first, to + 1).map(line) }
+    return frames.slice(Math.max(1, first), to + 1).map(({ tick }) => { const { from, to: at, site, kind } = tick!.message; return { from, to: at, site, kind } })
+  }
+
+  /** What a building did and heard, as its own log. `all` is every message once, at the service that got it. */
+  logs(id: string) {
+    const { frames, cursor } = this.timeline
+    const building = [...BUILDINGS, CHAIN].find((b) => b.id === id)
+    if (id !== 'all' && !building) throw new Error('no such building')
+    const service = building?.service
+    const known = frames.slice(1, cursor + 1)
+    // A contract is not a service. Its log is what was sent to it, and every call that reached it.
+    const calls = (f: Frame) => (service === 'chain' && id !== 'chain' && f.tick!.message.name === 'execute' ? contractCalls(f.world.services.chain, id) : [])
+    const list: { way: 'in' | 'out'; n: number; of: Frame | null; line: ReturnType<typeof line | typeof sentLine>; did: string | null; calls: string[] }[] = []
+    const arrived = new Map(known.map((f) => [f.tick!.message.id, f]))
+    for (const f of known) {
+      const { n, message: m, sent, headline } = f.tick!
+      const called = calls(f)
+      const here = !service || (f.tick!.service === service && (service !== 'chain' || id === 'chain' || m.site === id))
+      if (id === 'all' || (service && here) || called.length) list.push({ way: 'in', n, of: f, line: line(f), did: headline, calls: called })
+      if (service && (service !== 'chain' || id === 'chain')) for (const s of sent) if (s.from === service && s.to !== service) {
+        const of = arrived.get(s.id) ?? null
+        list.push({ way: 'out', n: of?.tick!.n ?? n, of, line: sentLine(s), did: null, calls: [] })
+      }
+    }
+    return {
+      earlier: Math.max(0, list.length - LINES),
+      entries: list.slice(-LINES).map(({ of, line: l, ...rest }) => ({ ...rest, ...l, /** The message it is about, once it has arrived: it can then be opened. */ tick: of?.tick!.n ?? null })),
+    }
   }
   detail(n: number) {
     const { frames, cursor } = this.timeline
@@ -210,18 +246,12 @@ export class Game {
     if (!building) throw new Error('no such building')
     const { frames, cursor } = this.timeline
     const { world, tick } = frames[cursor]!
-    if (!building.service) return { id, state: null, changes: [], messages: [], waiting: [] }
+    if (!building.service) return { id, state: null, changes: [], waiting: [] }
     const service = building.service
     const onSite = (m: Message) => service !== 'chain' || id === 'chain' || m.site === id
-    const messages = frames.slice(1, cursor + 1).flatMap(({ tick: t }) => {
-      const list: { tick: number; now: number; direction: 'in' | 'out'; message: Message }[] = []
-      if (t!.service === service && onSite(t!.message)) list.push({ tick: t!.n, now: t!.now, direction: 'in', message: t!.message })
-      if (service !== 'chain') for (const m of t!.sent) if (m.from === service && m.to !== service) list.push({ tick: t!.n, now: t!.now, direction: 'out', message: m })
-      return list
-    })
     const touched = tick?.service === service
     return {
-      id, messages: messages.slice(-200).reverse(),
+      id,
       state: service === 'chain' ? await this.contractState(id) : world.services[service],
       changes: touched && service !== 'chain' ? diff(frames[cursor - 1]!.world.services[service], world.services[service]) : [],
       reads: touched ? tick!.reads : [],
@@ -260,14 +290,19 @@ const sleeping = (drivers: Solver[]) => (drivers.includes('buttercup') ? {} : Ob
 /** Bodies are fetched when a building is opened. The map only needs the envelope. */
 const light = ({ body, ...rest }: Message) => rest
 
+/** Which building a contract stands in. */
+const CONTRACT_AT: Record<string, string> = Object.fromEntries([[SETTLEMENT, 'settlement'], [ALLOWLIST, 'allowlist'], ...Object.entries(LABELS).flatMap(([address, label]) =>
+  label === 'Vault relayer' ? [[address, 'relayer']] : label.endsWith(' pool') ? [[address, 'pools']] : [])])
+/** The calls into one building during the transaction that just ran, written out. */
+function contractCalls(chain: ChainState, id: string): string[] {
+  const calls = chain.building?.transactions.at(-1)?.trace ?? []
+  return calls.filter((c) => c.to && CONTRACT_AT[c.to] === id && !c.delegate).map(readable).map((c) => `${c.from} calls ${id === 'pools' ? `${c.to}: ` : ''}${c.call}(${c.args})${c.ok ? '' : ' and it fails'}`)
+}
+
 function contractTour(chain: ChainState): { to: string; name: string }[] {
   const tx = chain.building?.transactions.at(-1)
   if (!tx || tx.to !== SETTLEMENT) return []
-  const at: Record<string, string> = { [ALLOWLIST]: 'allowlist' }
-  for (const [address, label] of Object.entries(LABELS)) {
-    if (label === 'Vault relayer') at[address] = 'relayer'
-    if (label.endsWith('pool')) at[address] = 'pools'
-  }
+  const at = CONTRACT_AT
   return tx.trace.filter((c) => c.from === SETTLEMENT && c.to && at[c.to] && !c.delegate).map((c) => ({ to: at[c.to!]!, name: `${readable(c).call}()` }))
 }
 
@@ -292,7 +327,7 @@ export async function serve(port: number) {
     if (path === '/api/story') return game.start(String(body.story))
     if (path === '/api/act') return game.act(String(body.kind), body)
     if (path === '/api/preview') return game.preview(body)
-    if (path.startsWith('/api/log/')) return game.log(Number(path.slice('/api/log/'.length)))
+    if (path.startsWith('/api/logs/')) return game.logs(path.slice('/api/logs/'.length))
     if (path.startsWith('/api/tick/')) return game.detail(Number(path.slice('/api/tick/'.length)))
     if (path.startsWith('/api/inspect/')) return game.inspect(path.slice('/api/inspect/'.length))
     throw new Error('not found')

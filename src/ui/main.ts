@@ -1,16 +1,19 @@
 // Buttons, keys and the play loop. The world itself lives in the server.
+import { BUILDINGS } from '../atlas.ts'
 import { api, type View } from './api.ts'
-import { drawConsole } from './console.ts'
+import { drawLogs } from './console.ts'
 import { $, h } from './dom.ts'
 import { Board } from './intents.ts'
 import { GameMap } from './map.ts'
-import { drawCaption, drawClock, drawInside, drawLegend, drawScore, drawSteps, titleOf, type Pace, type Tab } from './panels.ts'
+import { grip } from './grip.ts'
+import { drawCaption, drawClock, drawHead, drawInside, drawScore, titleOf, type Pace, type Tab } from './panels.ts'
 import type { Reading } from './tree.ts'
 
+const isAbsent = (id: string) => BUILDINGS.find((b) => b.id === id)?.reality === 'absent'
 const map = new GameMap($<HTMLCanvasElement>('map'))
 let view: View
 let opened: string | null = null
-let tab: Tab = 'now'
+let tab: Tab = 'logs'
 let playing = false
 let pace: Pace = localStorage.getItem('pace') === 'message' ? 'message' : 'step'
 let explaining = localStorage.getItem('explain') === 'yes'
@@ -38,12 +41,12 @@ async function draw(next: View, direction: -1 | 0 | 1) {
   view = next
   // Played fast, the boxes hurry. Moved by hand, they always take the time to be read.
   animation = map.show(view, direction, playing ? speed() : 3200)
-  drawCaption(view, move); drawSteps(view, move); drawScore(view); drawClock(view, pace); drawLevers()
+  drawCaption(view, move); drawScore(view); drawClock(view, pace); drawLevers()
   $('intents-toggle').hidden = !view.house.awake
   board.update(view)
   document.querySelectorAll('#stories button').forEach((b) => b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.story === view.story)))
   document.querySelectorAll<HTMLButtonElement>('[data-move="start"], #back, [data-move="previous-block"]').forEach((b) => { b.disabled = view.cursor === 0 })
-  await Promise.all([drawConsole(view, reading()), drawOpened()])
+  await drawLog()
 }
 const board = new Board({
   send: (intents, strategies) => { showBoard(false); act('intents', { intents, strategies }, 'The intents are on their way. Press Next or Play to follow them.') },
@@ -55,19 +58,31 @@ function showBoard(on: boolean) {
   $('intents-toggle').setAttribute('aria-expanded', String(on))
   if (on) { notice(null); board.open(view) }
 }
-async function drawOpened() {
-  if (!opened) return
+/** The window on the right: the logs of everything or of one building, or what is inside of it. */
+async function drawLog() {
   const id = opened
-  const inside = await api.inspect(id)
-  if (opened === id) drawInside(inside, view, tab, reading(), { explain: () => setExplaining(!explaining), tab: (t) => { tab = t; $('inside').scrollTop = 0; void queue(drawOpened) }, close: () => open(null), go: move })
+  const absent = !!id && isAbsent(id)
+  const logs = !id || (tab === 'logs' && !absent)
+  drawHead(id, tab, reading(), { explain: () => setExplaining(!explaining), close: () => open(null), tab: (t) => { tab = t; $('inside').scrollTop = 0; void queue(drawLog) } })
+  if (logs) await drawLogs(view, id, reading(), { to: (n) => move(String(n)), open })
+  else {
+    const inside = await api.inspect(id)
+    if (opened !== id) return
+    const scroll = $('inside').scrollTop
+    drawInside(inside, view, tab, reading())
+    $('inside').scrollTop = scroll
+  }
+  $('lines').hidden = !logs
+  $('inside').hidden = logs
 }
 function open(id: string | null) {
-  if (id !== opened) $('inside').scrollTop = 0
+  if (id === opened) return
+  $('inside').scrollTop = 0
   opened = id
+  tab = 'logs'
   map.selected = id
-  if (!id) $('inside').hidden = true
   map.redraw()
-  void queue(drawOpened)
+  void queue(drawLog)
 }
 
 /** One thing at a time, in the order it was asked for. */
@@ -160,7 +175,7 @@ $('welcome').append(h('div', {},
   h('p', {}, 'CoW Protocol lets you trade tokens without sending a transaction yourself. You sign an order with a minimum you accept. Companies called solvers bid for the right to execute it, and the best bid wins.'),
   h('p', {}, 'This map is a small working copy of that whole machine. It moves only when you say so, one step or one single message at a time, and everything can be undone.'),
   h('div', { className: 'cards' }, ...STORIES.map(([id, name, text]) => h('button', { onclick: () => start(id) }, h('strong', {}, name), text))),
-h('small', {}, ...[['→', 'next step'], ['←', 'back'], ['M', 'move by step or by message'], ['space', 'play or pause'], ['click', 'look inside a building'], ['drag, scroll', 'move around']].map(([k, what]) => h('span', {}, h('kbd', {}, k!), ` ${what}`))),
+h('small', {}, ...[['→', 'next step'], ['←', 'back'], ['M', 'move by step or by message'], ['space', 'play or pause'], ['click', 'logs and state of a building'], ['L', 'levers'], ['esc', 'close everything'], ['drag, scroll', 'move around']].map(([k, what]) => h('span', {}, h('kbd', {}, k!), ` ${what}`))),
 ))
 document.querySelectorAll<HTMLElement>('[data-move]').forEach((b) => b.addEventListener('click', () => move(b.dataset.move!)))
 $('back').addEventListener('click', () => move(BACK[pace]))
@@ -174,16 +189,17 @@ function setPace(next: Pace) {
 document.querySelectorAll<HTMLElement>('[data-pace]').forEach((b) => b.addEventListener('click', () => setPace(b.dataset.pace as Pace)))
 setPace(pace)
 $('play').addEventListener('click', () => void play())
-$('scrub').addEventListener('input', () => {
+for (const moved of ['input', 'change']) $('scrub').addEventListener(moved, () => {
   const at = Number($<HTMLInputElement>('scrub').value)
-  move(String(pace === 'message' ? at : view.steps[at - 1]?.n ?? 0))
+  move(String(pace === 'message' ? at : view.plan.steps[at - 1]?.n ?? 0))
 })
 $('intents-toggle').addEventListener('click', () => showBoard($('board').hidden === true))
-$('levers-toggle').addEventListener('click', () => {
-  const hidden = ($('levers').hidden = !$('levers').hidden)
-  $('levers-toggle').setAttribute('aria-expanded', String(!hidden))
-  drawLevers()
-})
+function showLevers(on: boolean) {
+  $('levers').hidden = !on
+  $('levers-toggle').setAttribute('aria-expanded', String(on))
+  if (on) drawLevers()
+}
+$('levers-toggle').addEventListener('click', () => showLevers($('levers').hidden === true))
 $('detail').addEventListener('change', () => { map.detail = Number($<HTMLSelectElement>('detail').value); map.redraw() })
 $('follow').addEventListener('change', () => { map.follow = $<HTMLInputElement>('follow').checked })
 $('zoom-in').addEventListener('click', () => map.zoomBy(1.4))
@@ -197,22 +213,23 @@ map.onAway = (id) => {
 function setExplaining(on: boolean) {
   explaining = on
   localStorage.setItem('explain', on ? 'yes' : 'no')
-  $<HTMLInputElement>('explain').checked = on
-  void queue(async () => { await Promise.all([drawConsole(view, reading()), drawOpened()]) })
+  void queue(drawLog)
 }
-$('explain').addEventListener('change', () => setExplaining($<HTMLInputElement>('explain').checked))
-$<HTMLInputElement>('explain').checked = explaining
-function resizeConsole() {
-  const big = document.body.classList.toggle('big-console')
-  $('console-size').textContent = big ? '⤡ Smaller' : '⤢ Bigger'
-  $('console-size').setAttribute('aria-expanded', String(big))
+/** Closes whatever is open, wherever the focus is, and goes back to the map and the logs of everything. */
+function home() {
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  $('welcome').hidden = true
+  notice(null)
+  showBoard(false)
+  showLevers(false)
+  open(null)
 }
-$('console-size').addEventListener('click', resizeConsole)
 addEventListener('keydown', (e) => {
   const at = e.target instanceof HTMLElement ? e.target : document.body
+  if (e.key === 'Escape') return home()
   if (e.ctrlKey || e.metaKey || e.altKey || at.matches('input[type=text], select')) return
-  if (!$('welcome').hidden) { if (e.key === 'Escape') $('welcome').hidden = true; return }
-  if (!$('board').hidden) { if (e.key === 'Escape') showBoard(false); return }
+  if (!$('welcome').hidden) return
+  if (!$('board').hidden) return
   const key = e.key.toLowerCase()
   // Shift borrows the other pace for one move.
   const other = e.shiftKey
@@ -220,12 +237,11 @@ addEventListener('keydown', (e) => {
   const moves: Record<string, string> = { arrowright: FORWARD[other ? flip : pace], arrowleft: BACK[other ? flip : pace], home: 'start', n: 'next-block', a: 'next-auction' }
   if (key === ' ') { if (at.matches('button, summary')) at.blur(); e.preventDefault(); void play() }
   else if (key === 'm') setPace(flip)
-  else if (key === 'c') resizeConsole()
-  else if (key === 'escape') open(null)
+  else if (key === 'l') showLevers($('levers').hidden === true)
   else if (moves[key]) { e.preventDefault(); move(moves[key]) }
 })
 
-drawLegend()
+grip($('grip'))
 await document.fonts.ready
 await Promise.all(['400', '500', '600', '700'].map((w) => document.fonts.load(`${w} 12px "Fira Sans"`)).concat(document.fonts.load('400 12px "Fira Mono"'), document.fonts.load('500 12px "Fira Mono"')))
 await queue(async () => draw(await api.view(), 0))

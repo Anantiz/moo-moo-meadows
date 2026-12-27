@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { BUILDINGS, CHAIN } from '../src/atlas.ts'
 import { explain } from '../src/explain.ts'
 import { allDocs, allPlaces, CONTRACT_PLACES, REPOS } from '../src/real.ts'
 import { ALL } from '../src/solver/strategies.ts'
@@ -48,6 +49,44 @@ function describe(game: Play) {
     assert.doesNotMatch(d.wire + d.gist, /undefined|\[object|NaN/, what)
   }
 }
+
+test('the logs say who heard and said what, for everything and for one building', async (t) => {
+  const { game } = await open(t, 'broken')
+  await game.move('70')
+  const all = game.logs('all').entries
+  assert.deepEqual(all.map((e) => e.n), Array.from({ length: 70 }, (_, i) => i + 1), 'every message once, in order')
+  const autopilot = game.logs('autopilot').entries
+  assert.ok(autopilot.every((e) => (e.way === 'in' ? e.to : e.from) === 'autopilot'))
+  const heard = autopilot.filter((e) => e.way === 'in')
+  assert.deepEqual(heard.map((e) => e.n), all.filter((e) => e.to === 'autopilot').map((e) => e.n))
+  assert.ok(heard.every((e) => e.did), 'and what it did about it')
+  assert.ok(autopilot.some((e) => e.way === 'out' && e.name === 'POST /solve' && e.to === 'driver-bramble'))
+  // A contract has no program of its own. Its log is the calls that reached it.
+  assert.ok(game.logs('pools').entries.some((e) => e.calls.some((c) => c.includes('swap('))))
+  assert.ok(game.logs('allowlist').entries.some((e) => e.calls.some((c) => c.includes('isSolver('))))
+  for (const b of [...BUILDINGS, CHAIN]) for (const e of game.logs(b.id).entries) assert.doesNotMatch(`${e.wire} ${e.gist} ${e.did} ${e.calls}`, /undefined|\[object|NaN/, b.id)
+  await game.move('3')
+  assert.ok(game.logs('cowswap').entries.some((e) => e.way === 'out') && game.logs('all').entries.length === 3, 'going back takes the lines away')
+  assert.throws(() => game.logs('nobody'))
+})
+
+test('the ground shows balances, queues and rows as they are at that moment', async (t) => {
+  const { game } = await open(t, 'normal')
+  const cell = (id: string, row: string, column = 1) => game.view().ledger.find((e) => e.id === id)!.rows.find((r) => r[0] === row)?.[column]
+  assert.equal(cell('wallet', 'You'), '5.00')
+  await game.move('21')
+  assert.equal(cell('autopilot', 'auction'), '5001, 0 of 2 bids')
+  await game.move('74')
+  assert.equal(cell('wallet', 'You'), '4.00')
+  assert.equal(cell('wallet', 'You', 2), '3,997.38')
+  await game.move('start')
+  assert.equal(cell('wallet', 'You'), '5.00')
+  for (const story of ['broken', 'free']) {
+    await game.start(story)
+    if (story === 'free') await game.act('intents', { intents: intentsOf('market', game), strategies: ALL })
+    for (let i = 0; i < 110; i++) { await game.move('forward'); assert.doesNotMatch(JSON.stringify(game.view().ledger), /undefined|\[object|NaN|somebody/) }
+  }
+})
 
 test('the real functions are on the lines we link to', (t) => {
   const places = [...allPlaces(), ...Object.values(CONTRACT_PLACES)]

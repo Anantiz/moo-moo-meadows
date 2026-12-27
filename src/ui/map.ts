@@ -1,7 +1,7 @@
 // The map: a canvas that shows one tick, and the way from one tick to the next.
-import { BELTS, BUILDINGS, CHAIN, route, TRAIN, WORLD_BOX, ZONES, type Building } from '../atlas.ts'
+import { BELTS, BUILDINGS, CHAIN, LEDGER, route, TRAIN, WORLD_BOX, ZONES, type Building } from '../atlas.ts'
 import type { View } from './api.ts'
-import { beltBed, bush, FONT, ground, MONO, noise, OWNER, parcel, REALITY, rock, round, shell, zone, type Ctx } from './art.ts'
+import { beltBed, bush, FONT, ground, hue, MONO, noise, OWNER, parcel, REALITY, rock, round, shell, zone, type Ctx } from './art.ts'
 
 type Point = [number, number]
 interface Camera { x: number; y: number; z: number }
@@ -44,6 +44,8 @@ export class GameMap {
   selected: string | null = null
   private cam: Camera = { x: 640, y: 800, z: 0.4 }
   private view: View | null = null
+  private written = new Map<string, string>() // what the ground says, to see what a move changed
+  private fresh = new Set<string>()
   private readonly canvas: HTMLCanvasElement
   private readonly c: Ctx
   private floor: HTMLCanvasElement | null = null
@@ -77,6 +79,7 @@ export class GameMap {
     this.glowing.clear()
     const { tick } = view
     const now = performance.now()
+    this.remember(view, !!old && old.story === view.story && direction !== 0)
     if (!tick) { this.busyUntil = 0; this.onAway(null); this.draw(); return 0 }
 
     const m = tick.message
@@ -111,7 +114,7 @@ export class GameMap {
     }
     // After a major step, the roads its messages took stay lit.
     if (direction === 1 && old && view.cursor > old.cursor + 1)
-      for (const s of view.log) {
+      for (const s of view.trail) {
         const road = s.from === s.to ? null : route(s.from, s.to, s.site)
         if (road && s.kind !== 'player') this.roads.push({ path: road, kind: s.kind })
       }
@@ -125,7 +128,8 @@ export class GameMap {
     const { width, height } = this.size()
     this.cut({ x: WORLD_BOX.x + WORLD_BOX.w / 2, y: WORLD_BOX.y + WORLD_BOX.h / 2, z: Math.min(width / WORLD_BOX.w, height / WORLD_BOX.h) })
   }
-  /** Close enough to read, starting at the top, where a trade starts. */
+  /** Close enough to read, starting at the top, where a trade starts, over the full width, so that the view
+   *  only ever has to change up and down and the ledger on the left stays in sight. */
   opening() {
     const { width, height } = this.size()
     const z = Math.min(0.9, width / WORLD_BOX.w)
@@ -153,6 +157,7 @@ export class GameMap {
     if (!width || !height) return
     this.canvas.width = Math.round(width * dpr)
     this.canvas.height = Math.round(height * dpr)
+    this.handledUntil = performance.now() + 150 // the edge of the logs is being dragged
     this.paint(performance.now())
   }
   /** Shows another part of the map. The picture dissolves; it does not slide, which makes people dizzy. */
@@ -277,8 +282,10 @@ export class GameMap {
     const { width, height, dpr } = this.size()
     const s = cam.z * dpr
     c.setTransform(s, 0, 0, s, (width / 2 - cam.x * cam.z) * dpr, (height / 2 - cam.y * cam.z) * dpr)
-    const level = this.detail || (cam.z < 0.5 ? 1 : cam.z < 1.2 ? 2 : 3)
+    const level = this.detail || (cam.z < 0.42 ? 1 : cam.z < 1.2 ? 2 : 3)
     this.words(level)
+    this.ledger()
+    this.legend()
     this.drawTrain(now, level)
     const [left, top] = this.toWorld(0, 0)
     const [right, bottom] = this.toWorld(width, height)
@@ -361,6 +368,75 @@ export class GameMap {
     c.globalAlpha = 1
   }
 
+  /** Notes which lines on the ground say something else than before. */
+  private remember(view: View, compare: boolean) {
+    const now = new Map(view.ledger.flatMap((e) => e.rows.flatMap((row, i) => row.map((cell, j): [string, string] => [`${e.id} ${e.rows.length > 1 && row[0] ? row[0] : i} ${j}`, cell]))))
+    this.fresh = new Set(compare ? [...now].filter(([k, v]) => this.written.get(k) !== v).map(([k]) => k) : [])
+    this.written = now
+  }
+  /** What the world remembers, painted on the field left of the town, next to the zone it belongs to.
+   *  A value that the last move changed is gold. */
+  private ledger() {
+    const { c, view, cam } = this
+    if (!view || cam.x - this.size().width / cam.z / 2 > LEDGER.x + LEDGER.w) return
+    c.textBaseline = 'middle'
+    // Letters grow when the map is far away, as long as everything still fits.
+    const lines = view.ledger.reduce((n, e) => n + e.rows.length + (e.head ? 1 : 0) + 1.9, 0)
+    const size = Math.min(this.px(13, 10), 18.5, (WORLD_BOX.h - 90) / lines / 1.42)
+    const step = size * 1.42
+    let y = 0
+    for (const zone of ZONES) {
+      const entries = view.ledger.filter((e) => zone.title.startsWith(`${e.zone} `))
+      if (!entries.length) continue
+      y = Math.max(y, zone.y)
+      for (const e of entries) {
+        c.fillStyle = hue(e.id); round(c, LEDGER.x, y - size * 0.6, 5, size * 1.2, 2); c.fill()
+        c.textAlign = 'left'; c.font = `600 ${size * 1.08}px ${FONT}`; c.fillStyle = PAPER
+        c.fillText(e.title, LEDGER.x + 14, y)
+        y += step * 1.05
+        c.font = `400 ${size}px ${MONO}`
+        const all = e.head ? [e.head, ...e.rows] : e.rows
+        const columns = Math.max(...all.map((r) => r.length))
+        const widths = Array.from({ length: columns }, (_, j) => Math.max(...all.filter((r) => r.length > 1).map((r) => c.measureText(r[j] ?? '').width), 0))
+        const wide = widths.reduce((s, w) => s + w, 0)
+        const gap = Math.max(size * 0.8, Math.min(size * 1.6, (LEDGER.w - 14 - wide) / Math.max(1, columns - 1)))
+        all.forEach((row, r) => {
+          const i = e.head ? r - 1 : r
+          let x = LEDGER.x + 14
+          row.forEach((cell, j) => {
+            const key = `${e.id} ${e.rows.length > 1 && row[0] ? row[0] : i} ${j}`
+            const figure = !!e.head && j > 0
+            c.fillStyle = i < 0 ? 'rgba(243,239,220,.62)' : j && this.fresh.has(key) ? GOLD : j ? PAPER : 'rgba(243,239,220,.78)'
+            c.textAlign = figure ? 'right' : 'left'
+            c.fillText(j === row.length - 1 && !figure ? clip(c, cell, LEDGER.x + LEDGER.w - x) : cell, figure ? x + widths[j]! : x, y)
+            x += widths[j]! + gap
+          })
+          y += step
+        })
+        y += step * 0.85
+      }
+    }
+  }
+  /** What the colours mean, painted on the free ground at the bottom right. */
+  private legend() {
+    const { c } = this
+    const size = Math.min(this.px(12, 9), 17)
+    let y = 1705
+    const x = 1262
+    c.textBaseline = 'middle'; c.textAlign = 'left'
+    const title = (text: string) => { c.font = `600 ${size * 1.08}px ${FONT}`; c.fillStyle = PAPER; c.fillText(text, x, y); y += size * 1.6 }
+    const row = (color: string, text: string, dot: boolean) => {
+      c.fillStyle = color
+      if (dot) { c.beginPath(); c.arc(x + 7, y, 5, 0, 7); c.fill() } else c.fillRect(x, y - 5, 14, 10)
+      c.font = `400 ${size}px ${FONT}`; c.fillStyle = PAPER; c.fillText(clip(c, text, WORLD_BOX.x + WORLD_BOX.w - x - 30), x + 22, y); y += size * 1.5
+    }
+    title('Colours of the buildings')
+    row(OWNER.cow.main, 'CoW, public code', false); row(OWNER['cow-private'].main, 'CoW, private code', false); row(OWNER.other.main, 'not CoW', false); row(OWNER.onchain.main, 'contract on-chain', false)
+    y += size
+    title('How real is it here?')
+    row(REALITY.real.color, "real: CoW's own code runs", true); row(REALITY.simplified.color, 'simplified: rewritten, same messages', true); row(REALITY.invented.color, 'invented: made up for this world', true)
+  }
+
   private house(b: Building, now: number, level: number) {
     const { c, view } = this
     const o = OWNER[b.owner]
@@ -403,8 +479,9 @@ export class GameMap {
       y += r.size * 1.16
     }
 
+    if (!absent) { c.fillStyle = hue(b.id); round(c, b.x + 5, base - Math.max(51, height), 5, Math.max(51, height), 2); c.fill() } // its colour in the logs
     if (b.steps && level > 1) {
-      const pitch = b.h > 300 ? 32 : 24
+      const pitch = Math.min(b.h > 300 ? 32 : 24, (b.h - 92 - Math.max(51, height)) / b.steps.length)
       b.steps.forEach((step, i) => {
         const y = b.y + 80 + i * pitch
         c.fillStyle = '#211f1a'; round(c, b.x + 15, y, b.w - 30, pitch - 5, 3); c.fill()
@@ -629,7 +706,7 @@ function paintFloor(scale: number, w: number, h: number, left: number, top: numb
   ground(c, WORLD_BOX)
   const r = noise(42)
   const free = (x: number, y: number) => !ZONES.some((z) => x > z.x - 30 && x < z.x + z.w + 30 && y > z.y - 30 && y < z.y + z.h + 30)
-    && Math.abs(y - TRAIN.y) > 45 && !BELTS.some((b) => b.path.slice(1).some(([bx, by], i) => { const [ax, ay] = b.path[i]!; return x > Math.min(ax, bx) - 34 && x < Math.max(ax, bx) + 34 && y > Math.min(ay, by) - 34 && y < Math.max(ay, by) + 34 }))
+    && Math.abs(y - TRAIN.y) > 45 && !(x < LEDGER.x + LEDGER.w + 40) && !(x > 1235 && y > 1660) && !BELTS.some((b) => b.path.slice(1).some(([bx, by], i) => { const [ax, ay] = b.path[i]!; return x > Math.min(ax, bx) - 34 && x < Math.max(ax, bx) + 34 && y > Math.min(ay, by) - 34 && y < Math.max(ay, by) + 34 }))
   for (let i = 0; i < 330; i++) {
     const [x, y, s] = [WORLD_BOX.x + r() * WORLD_BOX.w, WORLD_BOX.y + r() * WORLD_BOX.h, r()]
     if (free(x, y)) s > 0.82 ? rock(c, x, y, 7 + s * 6) : bush(c, x, y, 14 + s * 20)

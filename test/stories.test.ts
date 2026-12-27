@@ -5,7 +5,8 @@ import { test } from 'node:test'
 import { ROAD } from '../src/atlas.ts'
 import { ACCOUNTS } from '../src/chain/addresses.ts'
 import { fingerprint } from '../src/kernel/kernel.ts'
-import { bids, open, until } from './helpers.ts'
+import { ALL } from '../src/solver/strategies.ts'
+import { bids, intentsOf, open, until } from './helpers.ts'
 
 test('a normal trade runs to the payout, and undoes to an identical start', async (t) => {
   const { game, setup } = await open(t, 'normal')
@@ -87,7 +88,7 @@ test('the same actions give the same states in another process', async (t) => {
 test('jumps, and every building opens at every stage', async (t) => {
   const { BUILDINGS } = await import('../src/atlas.ts')
   const { game } = await open(t, 'broken')
-  for (const to of ['start', 'next-auction', 'next-block', 'until:The circuit breaker compares', 'previous-block', 'previous-step', 'next-step', 'until:The week ends, rewards are worked out', '3']) {
+  for (const to of ['start', 'next-auction', 'next-block', '48', 'previous-block', 'previous-step', 'next-step', '70', '3']) {
     await game.move(to)
     for (const b of [...BUILDINGS, { id: 'chain', reality: 'simplified' }]) {
       const inside = await game.inspect(b.id)
@@ -112,5 +113,24 @@ test('major steps stop where something matters, and an idle world stays put', as
   const v = game.view()
   assert.equal(v.cursor, v.last, 'looking ahead in vain leaves no empty ticks behind')
   while (game.timeline.cursor) await game.move('previous-step')
-  assert.equal((await game.move('until:The best bid wins')).tick!.milestone, 'The best bid wins')
+  assert.equal((await game.move(String(v.plan.steps[6]!.n))).tick!.milestone, 'Bramble promises more than it will pay')
+})
+
+test('the number of steps is known from the start and does not grow on the way', async (t) => {
+  const { game } = await open(t, 'normal')
+  for (const [story, total] of [['normal', 12], ['broken', 14]] as const) {
+    const { plan } = await game.start(story)
+    assert.equal(plan.steps.length, total)
+    for (;;) {
+      const v = await game.move('next-step')
+      if (v.notice) break
+      assert.deepEqual(v.plan, plan)
+      assert.deepEqual(v.steps.map((s) => s.n), plan.steps.slice(0, v.steps.length).map((s) => s.n), 'the rehearsal was right')
+    }
+    assert.equal(game.view().steps.length, total, 'and all of them happen')
+  }
+  assert.equal((await game.start('free')).plan.steps.length, 0)
+  // Nobody accepts this price, so the auctions go on until the order expires.
+  const hopeless = { ...intentsOf('cow', game)[0]!, buyAmount: '9'.repeat(25) }
+  assert.equal((await game.act('intents', { intents: [hopeless], strategies: ALL })).plan.ends, false)
 })
