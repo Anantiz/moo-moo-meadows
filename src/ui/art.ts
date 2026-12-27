@@ -10,6 +10,14 @@ export const OWNER: Record<Owner, { main: string; light: string; dark: string }>
   other: { main: '#c05f28', light: '#f09a5c', dark: '#773713' },
   onchain: { main: '#36834a', light: '#77cf8b', dark: '#1e4f2b' },
 }
+/** One colour per service, the same in the logs and on its building. */
+const HUE: Record<string, string> = {
+  player: '#ffffff', wallet: '#e8c07d', cowswap: '#63d2ff', orderbook: '#5aa2ff', postgres: '#97a8ff', autopilot: '#ff9f43',
+  'driver-daisy': '#ffe45e', 'engine-daisy': '#fff3ae', 'driver-bramble': '#ff7487', 'engine-bramble': '#ffb0bb', 'driver-buttercup': '#f48fd8', 'engine-buttercup': '#fac6ec',
+  'pool-indexer': '#5eead4', chain: '#6fe38a', settlement: '#4fd07a', relayer: '#a4ebb5', allowlist: '#b7e36a', pools: '#38cdb6',
+  validator: '#cbaaff', breaker: '#b48aff', dune: '#e59a66', scheduler: '#c4ad87', 'analytics-db': '#a9bac7', payouts: '#d7d36b', safe: '#cfcfc6',
+}
+export const hue = (id: string) => HUE[id] ?? '#b9b29c'
 export const REALITY = {
   real: { color: '#7ee08c', word: 'REAL CODE' }, simplified: { color: '#ffd24a', word: 'SIMPLIFIED' },
   invented: { color: '#ff9bc4', word: 'INVENTED' }, absent: { color: '#9a9a94', word: 'NOT YET' },

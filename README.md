@@ -26,9 +26,11 @@ the browser closed). With direnv, run `direnv allow` once.
 | `space` | play or pause |
 | `N` `A` | next block, next auction |
 | `Home` | back to the start |
-| `C` | make the console bigger or smaller |
+| `L` | open or close the levers |
+| `Esc` | close everything and go back to the logs of all services |
 | Explanation | say what every field is |
-| click a building | look inside: numbers, messages, raw state, and a link to the real code |
+| click a building | its own logs; next to them its numbers, its raw state, and a link to the real code |
+| drag the edge of the logs | make them wider or narrower (60 to 200 characters, double click for 120) |
 | Intents | in the open meadow: write several intents, try strategies, send them |
 | Levers | place an order, change how the solver Bramble behaves |
 
@@ -39,9 +41,13 @@ solver, Buttercup, shows what a solver can do with that: one pool, a split, a de
 wants, a ring, or a shared middle. Switch a strategy off to see what it was worth. The six pools hold
 made-up amounts.
 
-The console at the bottom right writes down every message the way a developer would see it: the
+The logs on the right work like those of `docker compose`: all services in one stream, each in its own
+colour, with the major steps in between. Click a service for its log alone. Click a line for the
 request, the answer, the calls between contracts, and the file and line in CoW's repositories that
 does the same job.
+
+On the ground left of the town stands what the world remembers: balances, queues, rows, pools. What
+the last move changed is gold.
 
 ## Work on it
 

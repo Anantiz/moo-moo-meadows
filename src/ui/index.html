@@ -9,36 +9,27 @@
 <link rel="stylesheet" href="intents.css">
 </head>
 <body>
+<div id="game">
 <header>
   <h1>moo-moo-meadows</h1>
   <nav id="stories" aria-label="Stories"></nav>
-  <button id="intents-toggle" aria-expanded="false" aria-controls="board" hidden>Intents</button>
-  <button id="levers-toggle" aria-expanded="false" aria-controls="levers">Levers</button>
-  <span class="grow"></span>
+  <button id="intents-toggle" aria-expanded="false" aria-controls="board" class="opens" hidden>Intents</button>
+  <button id="levers-toggle" aria-expanded="false" aria-controls="levers" class="opens" title="Open or close the levers (L, Esc closes)">Levers</button>
+  <span class="tools">
   <label>Writing on the map
     <select id="detail"><option value="0">follows the zoom</option><option value="1">names only</option><option value="2">what they do</option><option value="3">everything</option></select>
   </label>
   <label><input type="checkbox" id="follow" checked> camera follows</label>
   <button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in">+</button>
   <button id="overview">Whole map</button>
+  </span>
 </header>
-<main>
-  <aside id="left">
-    <section id="score" aria-live="polite"></section>
-    <div id="more">
-    <section><h2>The steps so far, and ahead</h2><ol id="steps"></ol></section>
-    <section id="legend"></section>
-    </div>
-  </aside>
-  <div id="stage">
-    <canvas id="map" aria-label="Map of the CoW Protocol"></canvas>
-    <div id="levers" hidden></div>
-    <button id="away" hidden></button>
-    <div id="notice" role="status" hidden></div>
-  </div>
-  <aside id="inside" hidden></aside>
+<main id="stage">
+  <canvas id="map" aria-label="Map of the CoW Protocol"></canvas>
+  <div id="levers" hidden></div>
+  <button id="away" hidden></button>
+  <div id="notice" role="status" hidden></div>
 </main>
-<section id="board" aria-label="Intents" hidden></section>
 <footer>
   <div id="story">
     <div id="caption" aria-live="polite"></div>
@@ -54,23 +45,24 @@
         <label>Speed <select id="speed"><option value="6000">½×</option><option value="3200" selected>1×</option><option value="1800">2×</option><option value="700">5×</option><option value="80">20×</option></select></label>
       </div>
       <div>
-        <button data-move="previous-block" title="Back one block">« block</button>
-        <button data-move="next-block" title="Jump to the next block (N)">block »</button>
-        <button data-move="next-auction" title="Jump to the next auction (A)">auction »</button>
+        <button class="extra" data-move="previous-block" title="Back one block">« block</button>
+        <button class="extra" data-move="next-block" title="Jump to the next block (N)">block »</button>
+        <button class="extra" data-move="next-auction" title="Jump to the next auction (A)">auction »</button>
         <input type="range" id="scrub" min="0" value="0" aria-label="Go to any tick already seen">
         <span id="clock"></span>
       </div>
     </div>
   </div>
-  <section id="console" aria-label="Console">
-    <div class="bar">
-      <h2 id="console-title">Console</h2><span class="grow"></span>
-      <label class="explain"><input type="checkbox" id="explain"> Explanation</label>
-      <button id="console-size" aria-expanded="false" title="Make the console bigger or smaller (C)">⤢ Bigger</button>
-    </div>
-    <div id="lines"></div>
-  </section>
+  <section id="score" aria-live="polite"></section>
 </footer>
+</div>
+<aside id="log" aria-label="Logs">
+  <div id="grip" role="separator" aria-orientation="vertical" aria-label="Width of the logs" tabindex="0" title="Drag to make the logs wider or narrower. Double click for 120 characters."></div>
+  <div id="log-head"></div>
+  <div id="lines" tabindex="-1"></div>
+  <div id="inside" hidden></div>
+</aside>
+<section id="board" aria-label="Intents" hidden></section>
 <div id="welcome"></div>
 <script type="module" src="main.js"></script>
 </body>

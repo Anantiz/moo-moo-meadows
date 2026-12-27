@@ -12,6 +12,8 @@ spec: 001-playable-world
 - a console that names the service, module, endpoint and request behind everything, as in reality
 - explanations of every field on request, with links into CoW's documentation and to the real code
 - a calm camera, boxes that can be read, and steps in two sizes
+- full-height logs on the right, of everything or of one service, in a width the viewer chooses
+- what the world remembers, written on the map itself
 
 ## Sources
 - Anantiz, 2026-12-27, chat: "Build a playable simulation of the CoW Protocol ecosystem that runs on
@@ -47,6 +49,13 @@ spec: 001-playable-world
   "major" and "minors". And make the controls use either-or."
 - Anantiz, 2026-12-27, chat: "And for "real code" it would be nice to add a path for the module in the
   git repo of the real thing."
+- Anantiz, 2026-12-27, chat: "Could we have it be "service specific" such that when we click on a
+  module, instead of showing us the menu on the right like now it shows the Console-Logs of that service."
+- Anantiz, 2026-12-27, chat: "I want the console-log window to take the whole Screen-Height."
+- Anantiz, 2026-12-27, chat: "Color-code the logs there to reveal their services. This log Idea similar
+  to Docker-compose logs when you think about it."
+- Anantiz, 2026-12-27, chat: "on the Map (not an UI item)  on the Left-side, you write the "Stateful"
+  state of stuff, like Wallets Balances, or Autopilot Queues etc... So it's not invasive and not bloated"
 
 ## Implications
 - major and minor steps ⇒ a service says itself which of its ticks matter. The viewer moves by step or

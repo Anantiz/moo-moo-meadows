@@ -1,9 +1,10 @@
-// The console: every message since the last major step, as a developer would see it in the logs,
-// with the file of the real code that handles it.
+// The logs. Without a chosen building they are like those of docker compose: every service in one
+// stream, each in its colour, with the major steps in between. With one, they are its own.
 import { BUILDINGS, CHAIN } from '../atlas.ts'
 import { explain } from '../explain.ts'
 import { linkTo, type Doc, type Place } from '../real.ts'
-import { api, type Detail, type Line, type View } from './api.ts'
+import { api, type Detail, type Entry, type View } from './api.ts'
+import { hue } from './art.ts'
 import { $, h } from './dom.ts'
 import { fieldsOf, human, tree, type Reading } from './tree.ts'
 
@@ -16,59 +17,107 @@ export const placeLink = (p: Place) => link(linkTo(p.repo, p.file, p.line), `${p
 /** The page of CoW's documentation, and what to look for there. */
 export const docLink = (d: Doc) => h('p', { className: 'doc' }, h('b', {}, 'CoW docs: '), link(d.url, d.title, ' ↗'), h('span', {}, d.look))
 
-let lines: Line[] = []
-let last = 0
-const opened = new Set<number>()
+const opened = new Set<string>()
 const known = new Map<number, Detail>()
+/** What is on the screen: the row of each entry, and what it was made from. */
+let rows = new Map<string, { row: HTMLElement; made: string }>()
+let shown = ''
+let current: { entries: Entry[]; earlier: number; view: View; read: Reading; id: string | null; on: Go } | null = null
+export interface Go { to: (n: number) => void; open: (id: string) => void }
 
-/** Shows the messages up to the current tick, with the newest one open. */
-export async function drawConsole(view: View, read: Reading) {
-  if (view.log !== lines) {
-    lines = view.log
-    last = view.cursor
-    opened.clear()
-    known.clear() // a lever may have replaced the future
-    if (last) opened.add(last)
-  }
+/** Shows the log of one building, or of everything, up to the current message. The newest is at the bottom. */
+export async function drawLogs(view: View, id: string | null, read: Reading, on: Go) {
+  const { entries, earlier } = await api.logs(id ?? 'all')
+  // Another past means that other messages carry the same numbers.
+  for (const [n, d] of known) if (entries.find((e) => e.tick === n && (e.name !== d.name || e.now !== d.now) && e.way === 'in')) known.delete(n)
+  current = { entries, earlier, view, read, id, on }
   await fetchOpened()
-  render(read)
-  const newest = $('lines').querySelector<HTMLElement>(`[data-n="${last}"]`)
-  $('lines').scrollTop = newest ? newest.offsetTop : 0
+  render()
+  const at = `${id} ${view.story} ${view.cursor} ${view.fingerprint}`
+  if (at === shown) return
+  shown = at
+  toNewest(id)
 }
-const fetchOpened = () => Promise.all([...opened].filter((n) => !known.has(n)).map(async (n) => known.set(n, await api.tick(n))))
+/** Where the list was put. While the viewer has not scrolled away from there, it follows the newest line. */
+let put = 0
+function toNewest(id: string | null) {
+  const list = $('lines')
+  const last = [...list.querySelectorAll<HTMLElement>('.entry')].at(-1)
+  // The newest line stands low in the window, with a look at the steps to come below it.
+  list.scrollTop = last ? last.offsetTop + last.offsetHeight - list.clientHeight * (id ? 1 : 0.8) : 0
+  put = list.scrollTop
+}
+new ResizeObserver(() => { if (current && Math.abs($('lines').scrollTop - put) < 2) toNewest(current.id) }).observe($('lines'))
+const keyOf = (e: Entry) => `${e.way} ${e.n} ${e.from} ${e.to} ${e.site} ${e.name}`
+const fetchOpened = () => Promise.all((current?.entries ?? []).filter((e) => e.tick !== null && opened.has(keyOf(e)) && !known.has(e.tick)).map(async (e) => known.set(e.tick!, await api.tick(e.tick!))))
 
-function render(read: Reading) {
-  const first = lines[0]?.n ?? 0
-  $('lines').replaceChildren(
-    ...(first > 1 ? [h('button', { className: 'earlier', onclick: async () => {
-      const { scrollHeight, scrollTop } = $('lines')
-      lines = [...(await api.log(first - 1)).lines, ...lines]
-      render(read)
-      $('lines').scrollTop = scrollTop + $('lines').scrollHeight - scrollHeight
-    } }, `↑ the step before, up to message ${first - 1}`)] : []),
-    ...(lines.length ? lines.map((l) => entry(l, read)) : [h('p', { className: 'quiet' }, 'Nothing has been sent yet. Every message will be written down here, with the request, the answer, and the file in CoW\'s code that handles it.')]),
-  )
-  $('console-title').textContent = lines.length > 1 ? `Console · ${lines.length} messages, newest open` : 'Console'
+function render() {
+  const { entries, earlier, view, read, id } = current!
+  const next = new Map<string, { row: HTMLElement; made: string }>()
+  const steps = new Map(view.plan.steps.map((s, i) => [s.n, i + 1]))
+  let count = 0
+  const list = entries.map((e) => {
+    // Two equal messages in one moment are told apart by their place.
+    const base = keyOf(e)
+    const key = next.has(base) ? `${base} ${++count}` : base
+    const made = JSON.stringify([e, opened.has(base), e.n === view.cursor, read.explain, id, steps.get(e.n), view.plan.steps.length, view.plan.ends])
+    const old = rows.get(key)
+    const kept = old?.made === made ? old : { row: entry(e, steps.get(e.n) ?? 0), made }
+    next.set(key, kept)
+    return kept.row
+  })
+  rows = next
+  const ahead = view.plan.steps.filter((s) => s.n > view.cursor)
+  const total = view.plan.steps.length
+  const quiet = (text: string) => h('p', { className: 'quiet' }, text)
+  // Rows that did not change stay where they are; only the others are put in.
+  sync($('lines'), [
+    ...(earlier ? [quiet(`${earlier} older lines are not shown. Go back in time to read them.`)] : []),
+    ...list,
+    ...(list.length ? [] : [quiet(id ? 'It has not said anything yet.' : 'Nothing has been sent yet. Every message will be written down here, in the colour of the service that gets it.')]),
+    ...(id || !ahead.length ? [] : [h('section', { className: 'ahead' }, h('h3', {}, 'Still to come, if you change nothing'),
+      ...ahead.slice(0, 14).map((s) => h('button', { title: 'Go there', onclick: () => current!.on.to(s.n) }, h('b', {}, String(total - ahead.length + ahead.indexOf(s) + 1)), s.title)),
+      ahead.length > 14 && h('p', {}, view.plan.ends ? `and ${ahead.length - 14} more` : 'and so on, until the order expires'))]),
+  ])
+}
+function sync(parent: HTMLElement, wanted: HTMLElement[]) {
+  const keep = new Set<Node>(wanted)
+  for (const child of [...parent.childNodes]) if (!keep.has(child)) child.remove()
+  wanted.forEach((el, i) => { if (parent.childNodes[i] !== el) parent.insertBefore(el, parent.childNodes[i] ?? null) })
 }
 
-function entry(l: Line, read: Reading): HTMLElement {
-  const isOpen = opened.has(l.n)
+function entry(e: Entry, step: number): HTMLElement {
+  const { read, id, view, on } = current!
+  const key = keyOf(e)
+  const isOpen = opened.has(key)
   const toggle = async () => {
-    isOpen ? opened.delete(l.n) : opened.add(l.n)
+    if (getSelection()?.toString()) return // somebody is copying text
+    isOpen ? opened.delete(key) : opened.add(key)
     await fetchOpened()
-    render(read)
+    render()
   }
-  const bad = l.status !== null && l.status >= 400
-  const route = l.from === l.to ? `${titleOf(l.to)}, own alarm` : `${titleOf(l.from)} → ${titleOf(l.site ?? l.to)}`
-  return h('section', { className: `entry ${l.n === last ? 'newest' : ''}`, 'data-n': l.n },
-    h('button', { className: 'head', 'aria-expanded': String(isOpen), onclick: () => void toggle() },
-      h('i', {}, isOpen ? '▾' : '▸'), h('b', {}, `#${l.n}`), h('span', { className: 'time' }, clock(l.now)), h('span', { className: 'route' }, route),
-      h('span', { className: `how ${l.kind}` }, l.kind), l.status !== null && h('span', { className: bad ? 'bad' : 'good' }, l.status),
-      l.milestone && h('span', { className: 'step' }, l.milestone)),
-    h('code', { className: isOpen ? 'wire all' : 'wire' }, l.wire),
-    l.gist ? h('p', { className: 'gist' }, l.gist) : null,
-    isOpen && known.has(l.n) ? more(known.get(l.n)!, read) : l.place && h('p', { className: 'place' }, placeLink(l.place), ` ${l.place.symbol}`),
-  )
+  const bad = e.status !== null && e.status >= 400
+  const here = e.site ?? e.to
+  const alarm = e.from === e.to
+  // In the log of everything, a line belongs to the service that got the message. In the log of one
+  // service it names the other side, and an arrow says which way the message went.
+  const name = (who: string, text = titleOf(who)) => h('button', { className: 'who', style: `color:${hue(who)}`, title: HOUSES.has(who) ? `Show the logs of ${titleOf(who)}` : undefined, onclick: (ev: Event) => { ev.stopPropagation(); if (HOUSES.has(who)) on.open(who) } }, text)
+  const side = !id ? name(here) : alarm ? h('span', { className: 'who' }, '⏰ own alarm') : h('span', { className: 'who' }, h('i', { className: e.way }, e.way === 'in' ? '← ' : '→ '), name(e.way === 'in' ? e.from : here))
+  const row = h('section', { className: `entry ${e.way}${e.n === view.cursor ? ' newest' : ''}${isOpen ? ' open' : ''}`, 'data-n': e.n },
+    e.milestone && !id ? h('div', { className: 'step' }, h('b', {}, `Step ${step || ''}${view.plan.ends ? ` of ${view.plan.steps.length}` : ''}`), h('strong', {}, e.milestone), h('p', {}, e.did), 'lesson' in e && e.lesson ? h('p', { className: 'lesson' }, e.lesson as string) : null) : null,
+    h('div', { className: 'line' },
+      h('span', { className: 'time' }, clock(e.now)), side,
+      h('div', { className: 'said', style: `border-color:${hue(id ?? here)}` },
+        h('code', { className: 'wire' }, !id && !alarm && e.kind !== 'player' ? [h('span', { className: 'from' }, '← ', name(e.from)), ' '] : null, bad ? h('b', { className: 'bad' }, e.wire) : e.wire),
+        e.gist && h('p', { className: 'gist' }, e.gist),
+        id && e.did ? h('p', { className: 'did' }, e.milestone && h('b', {}, `${e.milestone}. `), e.did) : null,
+        ...e.calls.map((c) => h('p', { className: 'call' }, c)),
+        (id || isOpen) && e.place ? h('p', { className: 'place' }, placeLink(e.place), ` ${e.place.symbol}`) : null,
+        e.way === 'out' && e.tick === null ? h('p', { className: 'did' }, 'It is still on its way.') : null,
+        isOpen && e.tick !== null && known.has(e.tick) ? more(known.get(e.tick)!, read) : null),
+      e.tick !== null ? h('button', { className: 'toggle', 'aria-expanded': String(isOpen), 'aria-label': `Everything about message ${e.tick}`, title: `Message ${e.tick}: show everything about it` }, isOpen ? '▾' : '▸') : h('span')))
+  if (e.tick !== null) row.querySelector('.line')!.addEventListener('click', (ev) => { if (!(ev.target as HTMLElement).closest('a, .more, .who')) void toggle() })
+  return row
 }
 
 function more(d: Detail, read: Reading): HTMLElement {
