@@ -35,14 +35,14 @@ snapshot, a file) before the next starts, so a stalled job shows which stage it 
 resumes from the last output. Logging means stage boundaries, not prose. A job that cannot be split
 says so in its task's `NEEDS:` line before it starts, so nobody mistakes the silence for progress.
 
-## Anantiz's words are quoted, never paraphrased as fact
+## Developpers words are quoted, never paraphrased as fact
 
-Anantiz's asks reach governance through chats, recorded as a spec, a devlog entry, a task or
+Developpers asks reach governance through chats, recorded as a spec, a devlog entry, a task or
 COMMITMENTS.md. The risk is an agent writing down something they never said. So a line that
-speaks for Anantiz ("Anantiz, 5 Nov", "Anantiz asked", "Anantiz decided") carries, in the same
+speaks for Developpers ("DevelopperHandle, 5 Nov", "DevelopperHandle asked", "DevelopperHandle decided") carries, in the same
 paragraph, their words verbatim in quotes and the date; a reading of what they meant is marked
 `inferred` and has no authority. A spec carries its quotes under `## Sources`, with the chat's
-context when one line would not stand alone. `gov check` fails on the form; Anantiz checks the
+context when one line would not stand alone. `gov check` fails on the form; Developpers checks the
 content: a PR that adds a quote of theirs lists it in a `> [!NOTE]` HUMAN ACTION block,
 "confirm these are your words", so a wrong quote has to get past them in a short list.
 
@@ -93,4 +93,3 @@ Every PR body ends with the devlog's two accountability lines, then the conseque
 
 `## Accountable` follows the devlog rule: two lines, actor ids from `actors.md` where one fits; a
 PR that ships a devlog entry copies its lines. A non-trivial worst case goes inside `> [!CAUTION]`. Put the skeleton in `.github/pull_request_template.md` if the repo has one.
-

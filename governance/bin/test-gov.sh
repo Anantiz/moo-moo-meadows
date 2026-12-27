@@ -183,15 +183,6 @@ have "session hook emits context" "$S" "additionalContext"
 have "session hook lists tasks"   "$S" "Open tasks"
 N=$(printf '%s' "$S" | wc -c)
 [ "$N" -le 2400 ] && ok || bad "session hook emitted $N bytes, budget is ~2KB"
-lack "no COMMITMENTS.md, no section" "$S" "Commitments"
-printf '# Commitments\n\n## C1 - Ship it\n\n> since: 2020-01-01 · due: 2020-01-05 · status: open\n\n## C2 - Later\n\n> since: 2020-01-01 · due: 2999-01-01 · status: open\n' \
-  > governance/COMMITMENTS.md
-S=$(bash governance/bin/hook-session-start.sh | python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])')
-have "session hook lists commitments"        "$S" "C1 - Ship it** · due 2020-01-05 · open · OVERDUE"
-lack "a commitment not yet due is not late"  "$S" "2999-01-01 · open · OVERDUE"
-printf 'see [[nowhere]]\n' >> governance/COMMITMENTS.md
-have "check resolves citations in COMMITMENTS" "$($G check)" "COMMITMENTS.md cites [[nowhere]]"
-rm governance/COMMITMENTS.md
 
 W="governance/bin/hook-write-guard.py"
 gw() { printf '%s' "$1" | python3 "$W"; }

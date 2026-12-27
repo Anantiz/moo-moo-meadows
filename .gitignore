@@ -1,3 +1,2 @@
 # Use reverse git-ignore for security reason (public repo)
-
-!
+# '*' ignore everything first, then incldue as: '!pattern'

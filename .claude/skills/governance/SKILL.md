@@ -16,7 +16,6 @@ Everything lives in `governance/`. Tooling: `python3 governance/bin/gov.py <verb
 |---|---|---|
 | `PHILOSOPHY.md` | tenets that carry a real design tradeoff | **human only** — hook-denied to you |
 | `CONVENTIONS.md` | mechanical rules, no tradeoff behind them | you, freely, no ceremony |
-| `COMMITMENTS.md` | what Anantiz gave their word on, quoted, due date, status | you write it down; only Anantiz's words add or drop one |
 | `specs/` | what was asked for, reconciled; **every claim backed by a quote of the human from a chat** | you |
 | `modules/` | one contract per module | you — see the `modules-and-tasks` skill |
 | `tasks/` | open work, three lines each | you — same skill |

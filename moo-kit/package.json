@@ -1,8 +1,0 @@
-{
-  "name": "moo-moo-meadows",
-  "private": true,
-  "type": "module",
-  "scripts": { "spike": "node spike/spike.mjs && python3 spike/check.py" },
-  "dependencies": { "viem": "2.58.15" },
-  "optionalDependencies": { "@foundry-rs/anvil": "1.7.1" }
-}

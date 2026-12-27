@@ -4,7 +4,6 @@
 Eight things exist. Nothing else.
 
     PHILOSOPHY.md   tenets that carry a real tradeoff. Human-only.
-    COMMITMENTS.md  what Anantiz gave their word on, quoted. Stays until they drop it out loud.
     CONVENTIONS.md  mechanical rules. Agent edits freely.
     specs/          what was asked for, reconciled. Every claim carries a quote of the
                     human from a chat (see the `governance` skill). No human-written spec files.
@@ -1019,7 +1018,7 @@ def paragraphs(lines: list[str]) -> list[str]:
 def check_quotes(bad: list[str], warn: list[str]) -> None:
     """Anantiz's words are quoted, dated, or marked inferred - never paraphrased as fact.
     Hard from QUOTE_SINCE in devlog and from task QUOTE_TASK_FROM; a warning in specs/agent
-    until those are rewritten under the rule. COMMITMENTS.md has its own, stricter rule."""
+    until those are rewritten under the rule."""
     def scan(rel: str, lines: list[str], sink: list[str]) -> None:
         for p in paragraphs(lines):
             if not ATTRIB_RE.search(p) or INFERRED_RE.search(p):
@@ -1071,30 +1070,6 @@ def philosophy_tenets() -> list[tuple[str, str]]:
     return out
 
 
-COMMIT_RE = re.compile(r"^## (C\d+ - [^\n]+)\n+> ([^\n]*)", re.M)
-
-
-def commitments() -> list[tuple[str, dict]]:
-    """Each `## Cn - title` of COMMITMENTS.md with its `> since: · due: · status:` line."""
-    path = os.path.join(STORE, "COMMITMENTS.md")
-    if not os.path.exists(path):
-        return []
-    out = []
-    for m in COMMIT_RE.finditer(read(path)):
-        meta = {}
-        for part in m.group(2).split("·"):
-            k, _, v = part.partition(":")
-            meta[k.strip()] = v.strip()
-        out.append((m.group(1).strip(), meta))
-    return out
-
-
-def commitment_line(title: str, meta: dict, today: str) -> str:
-    due, status = meta.get("due", "?"), meta.get("status", "?")
-    late = status == "open" and re.match(r"\d{4}-\d\d-\d\d$", due) and due < today
-    return f"- **{title}** · due {due} · {status}" + (" · OVERDUE" if late else "")
-
-
 def cmd_session(a) -> int:
     """Internal, called by the SessionStart hook. Lives here rather than in the shell so
     'what is an open task' has exactly one definition - the loaders above."""
@@ -1107,12 +1082,6 @@ def cmd_session(a) -> int:
     if tenets:
         out.append("## Philosophy (binding tenets; PHILOSOPHY.md)")
         out += [f"- **{t}** {d}" for t, d in tenets]
-        out.append("")
-    promises = commitments()
-    if promises:
-        today = dt.date.today().isoformat()
-        out.append("## Commitments (Anantiz's word, kept until they drop it; COMMITMENTS.md)")
-        out += [commitment_line(t, m, today) for t, m in promises]
         out.append("")
     if tasks:
         out.append(f"## Open tasks ({len(tasks)})")
@@ -1262,7 +1231,7 @@ def cmd_check(a) -> int:
                        ("evidence", [os.path.join(STORE, "evidence", e) for e in evidence()]),
                        ("specs", [os.path.join(STORE, "specs", s + ".md") for s in specs()]),
                        ("tasks", [os.path.join(STORE, "tasks", t[0] + ".md") for t in open_tasks()]),
-                       ("", [ACTORS_FILE, os.path.join(STORE, "COMMITMENTS.md")])):
+                       ("", [ACTORS_FILE])):
         for f in files:
             for cite in CITE_RE.findall(PLACEHOLDER_RE.sub("", read(f))):
                 if cite not in known:
