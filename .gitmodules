@@ -1,0 +1,3 @@
+[submodule "vendor/circuit-breaker-validator"]
+	path = vendor/circuit-breaker-validator
+	url = https://github.com/cowprotocol/circuit-breaker-validator

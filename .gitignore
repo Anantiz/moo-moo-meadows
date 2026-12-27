@@ -1,3 +1,16 @@
 # Use reverse git-ignore for security reason (public repo)
 
 !
+
+# kit
+node_modules/
+.direnv/
+result
+__pycache__/
+*.pyc
+dist/
+spike/out.json
+.env
+.env.*
+HANDOFF.md
+governance/allocator.json
