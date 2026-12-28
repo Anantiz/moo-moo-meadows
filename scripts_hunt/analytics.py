@@ -436,7 +436,12 @@ MEASURES = {                                  # column: (name, unit)
     "reference_score_eth": ("Reference score", "ETH"),
     "token_price_eth": ("Token price", "ETH per token"),
 }
-WEEK_COLOURS = ["#257de0", "#f47230", "#1f9d6b"]             # one per week, in the order of WEEKS
+WEEK_COLOUR = {week: colour for (week, *_), colour in zip(WEEKS, ["#257de0", "#f47230", "#1f9d6b"])}
+HIGHLIGHTS = [                                # title, x, y: the few pairs shown in the main README
+    ("Tiny trades, huge surplus", "surplus_ratio", "volume_eth"),
+    ("High score for almost no trade", "volume_eth", "score_eth"),
+    ("Orders that barely get filled", "filled_ratio", "reward_ratio"),
+]
 INK, MUTED, GRID = "#191919", "#666666", "#e8e8e8"
 
 
@@ -471,16 +476,46 @@ def chart():
     for column, (_, unit) in MEASURES.items():
         positions, *scales[column] = axis_scale(table[column] * (100 if unit.startswith("%") else 1))
         table = table.with_columns(pl.Series(f"{column}_position", positions, dtype=pl.Float64))
+    plt.rcParams.update({"font.size": 15, "xtick.labelsize": 12, "text.color": INK, "axes.labelcolor": INK,
+                         "xtick.color": MUTED, "ytick.color": MUTED, "axes.edgecolor": "#c8c8c8"})
+    draw_highlights(table, scales)
     for kind in ("buy", "sell"):              # same axes on both images, so that they can be compared
         draw_matrix(kind, table.filter(pl.col("kind") == kind), scales, (missing == kind).sum())
 
 
-def draw_matrix(kind, table, scales, missing):
-    week_colours = {week: colour for (week, *_), colour in zip(WEEKS, WEEK_COLOURS)}
-    colours = [week_colours[week] for week in table["week"]]
+def draw_pair(axis, table, scales, x, y, colours):
+    """One scatter plot: measure x against measure y."""
+    for name, which in ((x, "x"), (y, "y")):
+        ticks, labels, limits, zero = scales[name]
+        title, unit = MEASURES[name]
+        axis.set(**{f"{which}ticks": ticks, f"{which}ticklabels": labels,
+                    f"{which}lim": limits, f"{which}label": f"{title} ({unit})"})
+        if zero is not None:
+            (axis.axvline if which == "x" else axis.axhline)(zero, color="#b0b0b0", lw=1, ls=":", zorder=1)
+    axis.scatter(table[f"{x}_position"], table[f"{y}_position"], c=colours, s=24, alpha=0.4, linewidths=0, zorder=2)
+    axis.grid(color=GRID, lw=0.8)
+    axis.set_axisbelow(True)
+    axis.spines[["top", "right"]].set_visible(False)
+    axis.tick_params(length=0)
 
-    plt.rcParams.update({"font.size": 15, "xtick.labelsize": 12, "text.color": INK, "axes.labelcolor": INK,
-                         "xtick.color": MUTED, "ytick.color": MUTED, "axes.edgecolor": "#c8c8c8"})
+
+def draw_highlights(table, scales):
+    """A few pairs, large enough to read in a web page."""
+    figure, axes = plt.subplots(1, len(HIGHLIGHTS), figsize=(16, 6.2))
+    for axis, (title, x, y) in zip(axes, HIGHLIGHTS):
+        draw_pair(axis, table, scales, x, y, [WEEK_COLOUR[week] for week in table["week"]])
+        axis.set_title(title, fontsize=17, weight="bold", loc="left", pad=12)
+    handles = [plt.Line2D([], [], marker="o", ls="", ms=11, color=colour, label=week)
+               for week, colour in WEEK_COLOUR.items()]
+    figure.legend(handles=handles, loc="lower center", fontsize=16, frameon=False, ncols=3, handletextpad=0.2)
+    figure.tight_layout(rect=(0, 0.08, 1, 1), w_pad=2.5)
+    figure.savefig(OUT / "highlights.png", dpi=130, facecolor="white")
+    plt.close(figure)
+    print(f"{len(HIGHLIGHTS)} charts, {len(table)} fills -> out/highlights.png")
+
+
+def draw_matrix(kind, table, scales, missing):
+    colours = [WEEK_COLOUR[week] for week in table["week"]]
     columns, size = list(MEASURES), len(MEASURES) - 1
     figure, axes = plt.subplots(size, size, figsize=(32, 28))
     for row, column in itertools.product(range(size), range(size)):
@@ -488,19 +523,7 @@ def draw_matrix(kind, table, scales, missing):
         if column > row:                      # the same pair again, with its axes swapped
             axis.axis("off")
             continue
-        for name, which in ((columns[column], "x"), (columns[row + 1], "y")):
-            ticks, labels, limits, zero = scales[name]
-            title, unit = MEASURES[name]
-            axis.set(**{f"{which}ticks": ticks, f"{which}ticklabels": labels,
-                        f"{which}lim": limits, f"{which}label": f"{title} ({unit})"})
-            if zero is not None:
-                (axis.axvline if which == "x" else axis.axhline)(zero, color="#b0b0b0", lw=1, ls=":", zorder=1)
-        axis.scatter(table[f"{columns[column]}_position"], table[f"{columns[row + 1]}_position"],
-                     c=colours, s=24, alpha=0.4, linewidths=0, zorder=2)
-        axis.grid(color=GRID, lw=0.8)
-        axis.set_axisbelow(True)
-        axis.spines[["top", "right"]].set_visible(False)
-        axis.tick_params(length=0)
+        draw_pair(axis, table, scales, columns[column], columns[row + 1], colours)
 
     extra = table["extra_buy"].sum()
     zeros = [f"{MEASURES[c][0].lower()} {(table[c] <= 0).sum()}" for c in columns if (table[c] <= 0).any()]
@@ -524,7 +547,7 @@ def draw_matrix(kind, table, scales, missing):
     figure.text(0.47, 0.945, "\n".join(notes), fontsize=18, color=MUTED, va="top", linespacing=1.6)
     handles = [plt.Line2D([], [], marker="o", ls="", ms=14, color=colour,
                           label=f"{week} ({(table['week'] == week).sum():,} fills)")
-               for week, colour in week_colours.items()]
+               for week, colour in WEEK_COLOUR.items()]
     figure.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.465, 0.83), fontsize=20,
                   frameon=False, ncols=3, handletextpad=0.2)
     figure.savefig(OUT / f"scatter_{kind}.png", dpi=130, facecolor="white")

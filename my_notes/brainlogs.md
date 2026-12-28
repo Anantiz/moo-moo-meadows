@@ -96,7 +96,7 @@ MMA class again, then gym, will probably resume work at like 8pm
 well well well, it was a bit longer; Shit day overall concerning this project, had bad sleep and too many other stuff to do
 
 ### 23:30
-I'll probably try to look at Github Issue$s and do PRs on Repos more than build something myself here, will surely have more depth/use
+I'll probably try to look at Github Issues and do PRs on Repos more than build something myself here, will surely have more depth/use
 Tomorrow: I'll check what is Dune first thing, then see what kind of "accounting" and "rule violations" there is there.
 Going to sleep now.
 

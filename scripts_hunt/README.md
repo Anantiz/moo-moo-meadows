@@ -7,6 +7,7 @@ outliers. The charts mark no order as special: if something is odd, it should sh
 
 In `results/`:
 
+- `highlights.png`: the three pairs where the incident is easiest to see
 - `scatter_buy.png` and `scatter_sell.png`: every pair of measures, for buy and for sell orders
 - `scan.md`: what the outlier scan found
 - `ids.csv`: the transaction, auction and order ID of every fill used
