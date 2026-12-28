@@ -5,10 +5,11 @@ which column. It writes no queries. It shows what can be joined, and what goes w
 
 Open `index.html` in a browser. There is nothing to install.
 
-- **paths**: each table opens beside the one it was reached from. Under every column that links somewhere
-  are the tables it leads to, and how many rows to expect. Click one to walk there.
-- **In reach** (right): every table you can get to from the last one, and how many joins away it is. Search a
-  column, like `score`, to find the shortest way to it.
+- **paths**: a train of tables. Click a table to see the columns that lead somewhere, then a column to see where.
+  Pick a table there and it joins the train. Only what you clicked is open. Picking from a table in the
+  middle replaces what follows it.
+- **The link between two tables**: click it for the full match, how many rows to expect and the traps.
+- **Find a column**: search one, like `score`, to get the shortest way to it from the last table.
 - **Other sources**: Dune only links to Dune at first. Tick it to add CoW's open API, the subgraph and CoW's
   private database, which you join on your computer.
 - **all_fields**: every field in one list, compact or as a grid. Click a table name to start there.

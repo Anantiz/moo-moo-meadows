@@ -20,7 +20,7 @@ const GROUPS=[
 ['Users and apps','ad p_app_data rf us g_User'],
 ['Ready-made totals','g_Total g_DailyTotal g_HourlyTotal'],
 ['Raw chain data','tx lg tc bl']].map(([n,l])=>[n,l.split(' ')]);
-let T={},F=[],C={},S={view:'path',path:[{t:'bl'}],chain:'base',far:false,q:'',aisle:'',src:'',hideDb:false,compact:true,L:true,R:true,shut:[]};
+let T={},F=[],C={},S={view:'path',path:[{t:'bl'}],open:{i:0},chain:'base',far:false,q:'',aisle:'',src:'',hideDb:false,compact:true,L:true,shut:null};
 const AT=new Map();                                   // "table column" to its field
 const full=(id,ch=S.chain)=>{const t=T[id];return t.s.replace('{c}',ch)+(t.src==='dune'&&t.s.startsWith('query_')?t.n.replace('{c}',ch):'.'+t.n)};
 const nm=id=>T[id].lb||T[id].n;
@@ -49,8 +49,8 @@ function side(){const q=$('tq').value.trim().toLowerCase();let h='';
   h+=`<h3><button type="button" data-g="${g}" aria-expanded="${!shut}"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M3 1.5 6.5 5 3 8.5"/></svg><span>${g}</span><span>${L.length}</span></button></h3>`+(shut?'':L.map(id=>`<button type="button" data-start="${id}" title="${esc('Start from '+full(id)+' · '+weight(id).t)}"${S.view==='path'&&S.path[0].t===id?' aria-current="page"':''}>${ICON}<span>${esc(nm(id))}</span>${tag(id)}</button>`).join(''))}
  $('tables').innerHTML=h||'<p class="none">No table with that name.</p>'}
 
-// ---- paths: one pane per table, each opened from a column of the one before
-const ROWS=e=>e.rows==='one'?'1 row':e.rows==='token'?'1 row per token':e.rows==='if'?'1 row with '+e.need.join(' + '):'many rows';
+// ---- the train: one wagon per table, coupled by the column that joins them. Only what was clicked is open.
+// S.open: i is the wagon. With link, its coupling is open. With w, that column shows where it leads. With info, the table's details.
 function join(i){const e=edge(i),a=nm(e.a),b=nm(e.b),L=[];
  const eq=(x,y,op='=')=>`<div><b>${esc(a)}</b>.${esc(x)} <em>${op}</em> <b>${esc(b)}</b>.${esc(y)}</div>`;
  let h=e.kind==='cut'?`<div>date_trunc('${STEP[e.b]}', <b>${esc(a)}</b>.${esc(e.x)}) <em>=</em> <b>${esc(b)}</b>.${esc(e.y)}</div>`:eq(e.x,e.y,e.kind==='list'?'in':e.kind==='nested'?'→':'=');
@@ -70,34 +70,39 @@ function join(i){const e=edge(i),a=nm(e.a),b=nm(e.b),L=[];
  return`<div class="join"><div class="cond">${h}</div>${L.map(l=>`<p>${l}</p>`).join('')}${e.note.map(n=>`<p class="note">${esc(n)}</p>`).join('')}
  <p class="by">${e.kind==='nested'?'Declared in the subgraph schema.':e.seen.length?'CoW makes this join in '+e.seen.map(s=>`<a href="${esc(s.u)}">${esc(s.t)}</a>`).join(', ')+'.':"Matched by what the columns hold. I have no CoW query to back this one."}</p></div>`}
 const order=e=>(e.seen.length?0:4)+(RAW.includes(e.b)?3:ALL_CHAINS.includes(e.b)&&!STEP[e.b]?1:0)+(e.far?8:0);
-function leads(i,name){const id=S.path[i].t,been=S.path.slice(0,i+1).map(p=>p.t),nx=S.path[i+1];
- const E=links(id,S.chain,S.far).filter(e=>e.x===name&&!been.includes(e.b)).sort((a,b)=>order(a)-order(b));if(!E.length)return'';
- const one=e=>`<button type="button" class="go" data-at="${i}" data-b="${e.b}" data-x="${esc(e.x)}" data-y="${esc(e.y)}"${nx&&nx.t===e.b&&nx.x===e.x&&nx.y===e.y?' aria-current="true"':''} title="${esc(full(e.b)+' · '+T[e.b].d)}"><span>→ <b>${esc(nm(e.b))}</b>.${esc(e.y)}</span>${e.far?tag(e.b):''}<i class="${e.rows==='many'?'m':''}">${esc(ROWS(e))}</i></button>`;
- const list=(L,n)=>{const h=L.map(one),k=nx?L.findIndex(e=>e.b===nx.t&&e.x===nx.x&&e.y===nx.y):-1;n=Math.max(n,k+1);return h.length>n+1?h.slice(0,n).join('')+`<button type="button" class="more" data-more>+${h.length-n} more</button><div hidden>${h.slice(n).join('')}</div>`:h.join('')};
- if(id!=='bl'||name!=='number')return list(E,6);
- const no=E.filter(e=>!e.far&&!clock(e.b)),yes=E.filter(e=>!e.far&&clock(e.b)),far=E.filter(e=>e.far);
- return(no.length?'<s># these have no date: blocks is how you pick a period</s>'+list(no,8):'')+(yes.length?'<s># these have their own date: you can skip blocks</s>'+list(yes,5):'')+(far.length?'<s># these are in other sources</s>'+list(far,5):'')}
-function pane(i){const p=S.path[i],id=p.t,t=T[id],g=G.hold[id],w=weight(id),e=edge(i),hit=e?.y||p.hit;
- const names=[...new Set([...g.cols.map(c=>c.c),...(t.src==='subgraph'?G.out[id].filter(x=>x.kind==='nested').map(x=>x.x):[])])];
- const row=n=>{const c=col(id,n)||{n,t:'you send it',d:''},f=AT.get(id+' '+n),d=c.d||f?.d||'';return`<div class="c${n===hit?' hit':''}" data-row="${esc(n)}" title="${esc(d)}"><b>${esc(n)}</b>: <i>${esc(c.t||'?')}</i>${d?` <s># ${esc(d)}</s>`:''}</div>`};
- const L=names.map(n=>[n,leads(i,n)]),on=L.filter(x=>x[1]),off=[...names.filter(n=>!on.some(x=>x[0]===n)),...t.c.map(c=>c.n).filter(n=>!names.includes(n))];
- const fan=S.path.slice(i+1).map((_,k)=>edge(i+1+k)).find(x=>x.rows==='many'&&!(x.a==='bl'&&x.kind==='range'));
- const when=clock(id),docs=[...t.docs.map(d=>[d.t,d.u]),...(t.code?[[t.src==='postgres'?'Schema notes':'Source code',t.code]]:[])];
- return`<section class="pane" aria-label="${esc(nm(id))}"><div class="ph"><h2 tabindex="-1">${esc(nm(id))}</h2>${tag(id)}${i?`<button type="button" class="x" data-cut="${i}" aria-label="Close ${esc(nm(id))}">×</button>`:''}</div>
- <div class="pb">${i?join(i):''}
- <div class="about"><p>${esc(t.d)}</p>
- <dl>${g.per?`<dt>One row per</dt><dd>${esc(g.per)}</dd>`:''}<dt>Name</dt><dd><code>${esc(full(id))}</code></dd><dt>Size</dt><dd>${W(w)}</dd>
+// What one wagon leads to, by column. The tables before it are left out.
+function leads(i){const been=S.path.slice(0,i+1).map(p=>p.t),by=new Map();
+ for(const c of new Set([...G.hold[S.path[i].t].cols.map(c=>c.c),...G.out[S.path[i].t].map(e=>e.x)])){const E=links(S.path[i].t,S.chain,S.far).filter(e=>e.x===c&&!been.includes(e.b)).sort((a,b)=>order(a)-order(b));if(E.length)by.set(c,E)}
+ return by}
+function wagons(){return S.path.map((p,i)=>{const o=S.open,on=!o.link&&o.i===i,e=i&&edge(i);
+ return(i?`<button type="button" class="link" data-link="${i}" aria-expanded="${!!o.link&&o.i===i}" title="How ${esc(nm(e.a))} and ${esc(nm(e.b))} match"><span>${esc(e.x)}</span></button>`:'')
+  +`<div class="wagon${on?' on':''}" style="--c:${SRC[T[p.t].src].c}"><button type="button" data-w="${i}" aria-expanded="${on}" title="${esc(T[p.t].d)}">${esc(nm(p.t))}</button>${on&&i?`<button type="button" class="x" data-cut="${i}" aria-label="Remove ${esc(nm(p.t))} and what follows" title="Remove from here">×</button>`:''}</div>`}).join('')}
+function under(){const o=S.open,i=o.i,id=S.path[i].t;if(o.link)return join(i);
+ const by=leads(i),nx=S.path[i+1];
+ if(!by.has(o.w))o.w=by.size===1&&!o.info?[...by.keys()][0]:null;
+ let h=`<div class="words">${[...by.keys()].map(c=>`<button type="button" data-word="${esc(c)}" aria-expanded="${o.w===c}" title="${esc(col(id,c)?.d||'')}">${esc(c)}</button>`).join('')||`<p>${ETHEREUM_ONLY.includes(id)&&S.chain!=='ethereum'?'Only covers Ethereum. Change the chain to follow it.':S.far?'Leads nowhere new.':'Leads nowhere new on '+SRC[T[id].src].n+'. Try “Other sources”.'}</p>`}<button type="button" class="dim" data-info aria-expanded="${!!o.info}">about this table</button></div>`;
+ if(o.info)h+=about(id);
+ else if(o.w){const L=by.get(o.w),k=nx?L.findIndex(e=>e.b===nx.t&&e.x===nx.x&&e.y===nx.y):-1,n=o.all||L.length<8?L.length:Math.max(6,k+1);
+  h+=`<div class="ends">${L.slice(0,n).map((e,j)=>`<button type="button" class="end" data-b="${e.b}" data-y="${esc(e.y)}" style="--c:${SRC[T[e.b].src].c}"${j===k?' aria-current="true"':''} title="${esc(T[e.b].d)}">${esc(nm(e.b))}${L.some(z=>z!==e&&z.b===e.b)?`<i>${esc(e.y)}</i>`:''}${e.far?`<i>${SRC[T[e.b].src].s}</i>`:''}</button>`).join('')}${n<L.length?`<button type="button" class="dim" data-all>${L.length-n} more</button>`:''}</div>`}
+ return h}
+function about(id){const t=T[id],g=G.hold[id],when=clock(id),docs=[...t.docs.map(d=>[d.t,d.u]),...(t.code?[[t.src==='postgres'?'Schema notes':'Source code',t.code]]:[])];
+ return`<div class="card about"><p>${esc(t.d)}</p>
+ <dl>${g.per?`<dt>One row per</dt><dd>${esc(g.per)}</dd>`:''}<dt>Name</dt><dd><code>${esc(full(id))}</code></dd><dt>Size</dt><dd>${W(weight(id))}</dd>
  ${t.src==='dune'&&!LOOKUP.includes(id)?`<dt>Date</dt><dd>${when?`<code>${esc(when)}</code>${t.part&&t.part!==when?`, and <code>${esc(t.part)}</code> to keep it fast`:''}`:'None. Go through <code>blocks</code> to pick a period.'}</dd>`:''}
- ${t.route?`<dt>Ask with</dt><dd><code>${esc(t.route)}</code></dd>`:''}</dl>
- ${fan?`<p class="note">One row here becomes several in ${esc(nm(fan.b))}, so these values repeat. Don't sum them after that join.</p>`:''}${REPEATS[id]?`<p class="note">${esc(REPEATS[id])}</p>`:''}${t.note?`<p class="note">${esc(t.note)}</p>`:''}</div>
- <h3>Leads to</h3><div class="tree">${on.map(([n,h])=>row(n)+`<div class="kids">${h}</div>`).join('')||(ETHEREUM_ONLY.includes(id)&&S.chain!=='ethereum'?`<p>This table only covers Ethereum. Set the chain to ethereum to follow it.</p>`:'')||`<p>Nothing new from here${S.far?'':' on '+SRC[t.src].n+'. Tick “Other sources” to look further'}.</p>`}</div>
- ${off.length?`<h3>${on.length?'Other columns':'Columns'}</h3><div class="tree">${off.map(row).join('')}</div>`:''}
- <p class="docs">${docs.map(l=>`<a href="${esc(l[1])}">${esc(l[0])}</a>`).join('')}</p></div></section>`}
-function crumbs(){$('crumbs').innerHTML=S.path.map((p,i)=>(i?`<span class="via" title="${esc(p.x+' = '+p.y)}">${esc(p.x===p.y?p.x:p.x+' = '+p.y)} →</span>`:'')+`<button type="button" data-cut="${i+1}"${i===S.path.length-1?' aria-current="true"':''}>${esc(nm(p.t))}</button>`).join('')}
-function paths(){$('panes').innerHTML=S.path.map((_,i)=>pane(i)).join('');crumbs()}
+ ${t.route?`<dt>Ask with</dt><dd><code>${esc(t.route)}</code></dd>`:''}</dl>${REPEATS[id]?`<p class="note">${esc(REPEATS[id])}</p>`:''}${t.note?`<p class="note">${esc(t.note)}</p>`:''}
+ <div class="cols">${t.c.map(c=>{const d=c.d||AT.get(id+' '+c.n)?.d||'';return`<div${c.n===S.path[S.open.i].hit?' class="hit"':''} title="${esc(d)}"><b>${esc(c.n)}</b>: <i>${esc(c.t||'?')}</i>${d?` <s># ${esc(d)}</s>`:''}</div>`}).join('')}</div>
+ ${docs.length?`<p class="docs">${docs.map(l=>`<a href="${esc(l[1])}">${esc(l[0])}</a>`).join('')}</p>`:''}</div>`}
+function paths(){$('train').innerHTML=wagons();$('under').innerHTML=under();wires()}
+// Put the open part below what was clicked, and draw the lines.
+function wires(){const m=$('map').getBoundingClientRect(),o=S.open,top=o.link?$('train').querySelector(`[data-link="${o.i}"]`):$('train').querySelectorAll('.wagon')[o.i],u=$('under');
+ u.style.marginLeft=Math.max(0,top.offsetLeft+(o.link?top.offsetWidth/2-24:0))+'px';
+ const at=e=>{const b=e.getBoundingClientRect();return{l:b.left-m.left,r:b.right-m.left,t:b.top-m.top,b:b.bottom-m.top,y:(b.top+b.bottom)/2-m.top}},a=at(top),f=at(u.firstElementChild);
+ let d=`M${f.l+24} ${o.link?a.y+12:a.b}V${f.t}`;const w=u.querySelector('[data-word][aria-expanded=true]');
+ if(w&&!o.info){const s=at(w),E=[...u.querySelectorAll('.end')].map(at),x=(at(u.firstElementChild).r+E[0].l)/2;d+=`M${s.r} ${s.y}H${x}`;for(const e of E)d+=`M${x} ${s.y}V${e.y}H${e.l}`}
+ $('wires').innerHTML=`<path d="${d}"/>`}
 
 // ---- what can be reached from the last table
-function reach(){const from=last(),been=S.path.map(p=>p.t),q=$('rq').value.trim().toLowerCase(),words=q.split(/\s+/).filter(Boolean);
+function reach(){const from=last(),been=S.path.map(p=>p.t),q=$('rq').value.trim().toLowerCase(),words=q.split(/\s+/).filter(Boolean);$('found').hidden=!q;if(!q)return;
  const cols=id=>words.length?T[id].c.filter(c=>words.every(w=>(c.n+' '+(AT.get(id+' '+c.n)?.k||'')).toLowerCase().includes(w))):[];
  const named=id=>words.length&&words.every(w=>(nm(id)+' '+full(id)).toLowerCase().includes(w));
  const find=far=>routes(from,S.chain,far,been).filter(r=>!words.length||named(r.id)||cols(r.id).length);
@@ -108,8 +113,7 @@ function reach(){const from=last(),been=S.path.map(p=>p.t),q=$('rq').value.trim(
  found=R;R.forEach((r,i)=>{if(r.w.length!==step){step=r.w.length;h+=`<h3>${plural(step,'join')} away</h3>`}
   const thru=r.w.slice(0,-1).map(e=>nm(e.b)),e=r.w.at(-1);
   h+=`<button type="button" class="r" data-r="${i}"><span><b>${esc(nm(r.id))}</b>${tag(r.id)}</span>${list(cols(r.id))}<span class="how">${thru.length?'through '+thru.map(esc).join(', '):'on '+esc(e.x===e.y?e.x:e.x+' = '+e.y)}</span></button>`});
- $('found').innerHTML=(h||`<p class="none">${words.length?'No column or table with that name in reach.':'Nothing in reach.'}</p>`)+(more?`<button type="button" class="far" data-far>${more} more in other sources</button>`:'');
- $('rfrom').textContent=nm(from)}
+ $('found').innerHTML=(h||`<p class="none">${words.length?'No column or table with that name in reach of '+esc(nm(from))+'.':'Nothing in reach.'}</p>`)+(more?`<button type="button" class="far" data-far>${more} more in other sources</button>`:'');}
 let found=[];
 
 // ---- all fields
@@ -131,40 +135,43 @@ let aisles=[];
 function draw(){const p=S.view==='path';document.body.classList.toggle('fields',!p);
  $('tabs').innerHTML=[['path','paths'],['fields','all_fields']].map(([v,n])=>`<div class="${S.view===v?'on':''}"><button type="button" data-view="${v}">${ICON}${n}</button></div>`).join('');
  side();if(p){paths();reach()}else grid();panels();save()}
-function show(i=S.path.length-1,focus){const e=$('panes').children[i];if(!e)return;const box=$('panes');box.scrollTo({left:e.offsetLeft+e.offsetWidth-box.clientWidth,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
- if(focus)e.querySelector('h2').focus({preventScroll:true});
- if(S.path[i].hit){const b=e.querySelector('.pb'),r=e.querySelector('.hit');if(r)b.scrollTop=r.offsetTop-b.clientHeight/2}}
-// Redraw the panes but leave each one scrolled where it was.
-function go(path,i){const y=[...$('panes').children].map(e=>e.querySelector('.pb').scrollTop);S.path=path;S.view='path';draw();
- [...$('panes').children].forEach((e,k)=>{if(k<i&&y[k])e.querySelector('.pb').scrollTop=y[k]});show(undefined,true)}
+const calm=()=>matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth';
+// Draw again, bring what is open into view and keep the keyboard where the click was.
+function go(path,open,focus){S.path=path;S.open=open;S.view='path';$('rq').value='';draw();
+ const box=$('stage'),u=$('under'),t=$('train').querySelectorAll('.wagon')[open.i];const right=u.lastElementChild.getBoundingClientRect().right-box.getBoundingClientRect().left+box.scrollLeft+24;
+ box.scrollTo({left:Math.min(Math.max(0,right-box.clientWidth),Math.max(0,t.offsetLeft-16)),behavior:calm()});
+ (focus&&document.querySelector(focus)||t.firstElementChild).focus({preventScroll:true})}
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
- if(d.start){$('side').classList.remove('show');$('rq').value='';go([{t:d.start,hit:d.c}],0)}
- else if(d.b){const i=+d.at;go([...S.path.slice(0,i+1),{t:d.b,x:d.x,y:d.y}],i+1)}
- else if(d.cut){const n=+d.cut;if(n<S.path.length)go(S.path.slice(0,n),n);else show(n-1,true)}
- else if(d.r){const n=S.path.length;$('reach').classList.remove('show');go([...S.path,...found[d.r].w.map(e=>({t:e.b,x:e.x,y:e.y}))],n)}
+ const o=S.open;
+ if(d.start){$('side').classList.remove('show');go([{t:d.start,hit:d.c}],d.c&&!links(d.start,S.chain,S.far).some(e=>e.x===d.c)?{i:0,info:true}:{i:0,w:d.c})}
+ else if(d.w)go(S.path,{i:+d.w});
+ else if(d.link)go(S.path,o.link&&o.i===+d.link?{i:S.path.length-1}:{i:+d.link,link:true},`[data-link="${d.link}"]`);
+ else if(d.word)go(S.path,{i:o.i,w:o.w===d.word&&!o.info?null:d.word},`[data-word="${d.word}"]`);
+ else if('info'in d)go(S.path,{i:o.i,info:!o.info},'[data-info]');
+ else if('all'in d)go(S.path,{...o,all:true},'.end:nth-child(7)');
+ else if(d.b)go([...S.path.slice(0,o.i+1),{t:d.b,x:o.w,y:d.y}],{i:o.i+1});
+ else if(d.cut)go(S.path.slice(0,+d.cut),{i:+d.cut-1});
+ else if(d.r){const w=found[d.r].w;go([...S.path,...w.map(e=>({t:e.b,x:e.x,y:e.y}))],{i:S.path.length+w.length-1})}
  else if(d.view){S.view=d.view;draw()}
- else if('far'in d){S.far=$('far').checked=true;go(S.path,S.path.length)}
+ else if('far'in d){S.far=$('far').checked=true;draw();$('rq').focus()}
  else if('more'in d){b.nextElementSibling.hidden=false;b.nextElementSibling.querySelector('button')?.focus();b.remove()}
  else if(d.g){S.shut=S.shut.includes(d.g)?S.shut.filter(g=>g!==d.g):[...S.shut,d.g];side();save();[...$('tables').querySelectorAll('[data-g]')].find(x=>x.dataset.g===d.g)?.focus()}
- else if(b.id==='open')panel('R');
- else if(b.id==='menu')panel('L');
- else if(b.id==='wide'){const on=S.L||S.R;S.L=S.R=!on;panels()}});
-// On a wide screen a panel takes room or folds away. On a small one it slides over the page.
-const PAN={L:['side','(max-width:760px)'],R:['reach','(max-width:1180px)']};
-function panels(){for(const p in PAN){const small=matchMedia(PAN[p][1]).matches,e=$(PAN[p][0]);document.body.classList.toggle('no'+p,!S[p]||p==='R'&&S.view!=='path');$(p==='L'?'menu':'open').setAttribute('aria-expanded',small?e.classList.contains('show'):S[p])}
- $('open').hidden=S.view!=='path';$('wide').setAttribute('aria-pressed',!S.L&&!S.R);save()}
-function panel(p){const e=$(PAN[p][0]);if(matchMedia(PAN[p][1]).matches)e.classList.toggle('show');else S[p]=!S[p];panels()}
+ else if(b.id==='menu')panel()});
+// On a wide screen the table list takes room or folds away. On a small one it slides over the page.
+const small=()=>matchMedia('(max-width:760px)').matches;
+function panels(){document.body.classList.toggle('noL',!S.L);$('menu').setAttribute('aria-expanded',small()?$('side').classList.contains('show'):S.L);if(S.view==='path')wires();save()}
+function panel(){if(small())$('side').classList.toggle('show');else S.L=!S.L;panels()}
 addEventListener('resize',panels);
 $('q').addEventListener('input',e=>{S.q=e.target.value;grid();$('grid').scrollTop=0;save()});
 $('tq').addEventListener('input',side);
 $('rq').addEventListener('input',reach);
-$('far').addEventListener('change',e=>{S.far=e.target.checked;go(S.path,S.path.length)});
-$('chain').addEventListener('change',e=>{S.chain=e.target.value;S.path=fit(S.path);draw()});
+$('far').addEventListener('change',e=>{S.far=e.target.checked;draw()});
+$('chain').addEventListener('change',e=>{S.chain=e.target.value;S.path=fit(S.path);S.open={i:Math.min(S.open.i,S.path.length-1)};draw()});
 $('src').addEventListener('change',e=>{S.src=e.target.value;if(S.src==='postgres')S.hideDb=$('pub').checked=false;draw()});
 $('aisle').addEventListener('change',e=>{S.aisle=e.target.value;grid();save()});
 $('compact').addEventListener('change',e=>{S.compact=e.target.checked;grid();save()});
 $('pub').addEventListener('change',e=>{S.hideDb=e.target.checked;if(S.hideDb&&S.src==='postgres'){S.src='';$('src').value=''}draw()});
-addEventListener('keydown',e=>{if(e.key==='Escape'){$('reach').classList.remove('show');$('side').classList.remove('show');panels()}});
+addEventListener('keydown',e=>{if(e.key==='Escape'){$('rq').value='';reach();$('side').classList.remove('show');panels()}});
 // Keep the part of a path that still exists, after a chain change or an update of the data.
 function fit(path){const out=[];for(const p of path){if(!T[p.t])break;if(out.length&&!(G.out[out.at(-1).t].some(e=>e.b===p.t&&e.x===p.x&&e.y===p.y&&usable(e,S.chain))))break;out.push(p)}return out.length?out:[{t:'bl'}]}
 {
@@ -174,9 +181,9 @@ function fit(path){const out=[];for(const p of path){if(!T[p.t])break;if(out.len
  buildGraph(T);
  aisles=['Trade','Auctions and solvers','Fees','Prices','Users and apps','Time and blocks','Gas and costs','Tokens','Raw chain data'];
  try{const o=JSON.parse(localStorage.getItem('fieldgraph'));if(o)S={...S,...o}}catch{}
- if(!C[S.chain])S.chain='base';S.path=fit(S.path);
+ if(!C[S.chain])S.chain='base';S.path=fit(S.path);S.shut??=GROUPS.map(g=>g[0]);if(!S.path[S.open.i]||S.open.link&&!S.open.i)S.open={i:S.path.length-1};
  $('chain').innerHTML=Object.keys(C).map(c=>`<option>${c}</option>`).join('');$('chain').value=S.chain;
  $('src').innerHTML='<option value="">all</option>'+Object.keys(SRC).map(s=>`<option value="${s}">${SRC[s].n}</option>`).join('');$('src').value=S.src;
  $('aisle').innerHTML='<option value="">All topics</option>'+aisles.map(a=>`<option>${a}</option>`).join('');$('aisle').value=S.aisle;
- $('q').value=S.q;$('pub').checked=S.hideDb;$('compact').checked=S.compact;$('far').checked=S.far;draw();show()
+ $('q').value=S.q;$('pub').checked=S.hideDb;$('compact').checked=S.compact;$('far').checked=S.far;draw();document.fonts?.ready.then(()=>S.view==='path'&&wires())
 }

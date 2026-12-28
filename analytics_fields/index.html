@@ -9,24 +9,20 @@
 <h1><span class="hide">CoW </span>analytics fields</h1><i class="hide">/</i>
 <label><span class="hide">chain</span><select id="chain" class="box" aria-label="Chain"></select></label>
 <span class="sp"></span>
-<button id="wide" class="ib hide" type="button" aria-label="Hide both panels" title="Hide both panels"><svg width="18" height="18" viewBox="0 0 18 18"><path d="M10.5 3H15v4.5M15 3l-5 5M7.5 15H3v-4.5M3 15l5-5"/></svg></button>
-<button id="open" class="ib" type="button" aria-label="Reach panel" title="Reach panel" aria-controls="reach" aria-expanded="true"><svg width="18" height="18" viewBox="0 0 18 18"><rect x="1.5" y="3" width="15" height="12" rx="2"/><path d="M13 6v6"/></svg></button>
 </header>
 <aside id="side"><div class="top"><h2>Start from</h2>
 <div class="box sel"><span>source</span><select id="src" aria-label="Source"></select></div>
 <input id="tq" class="box" type="search" placeholder="Search tables…" aria-label="Search tables" autocomplete="off"></div>
 <nav id="tables" aria-label="Tables"></nav></aside>
 <main><div id="tabs"></div>
-<div id="pathbar" class="bar"><div id="crumbs"></div><label class="c" title="Also show the API, the subgraph and CoW's database"><input type="checkbox" id="far">Other sources</label></div>
-<div id="panes"></div>
+<div id="pathbar" class="bar"><div id="reach"><input id="rq" class="box" type="search" placeholder="Find a column, like score" aria-label="Find a column from the last table" autocomplete="off"><div id="found" hidden></div></div><label class="c" title="Also show the API, the subgraph and CoW's database"><input type="checkbox" id="far">Other sources</label></div>
+<div id="stage"><div id="map"><svg id="wires" aria-hidden="true"></svg><div id="train"></div><div id="under"></div></div></div>
 <div id="bar" class="bar"><div id="find"><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg><input id="q" type="search" placeholder="Search a field, like volume, score or fee" aria-label="Search fields" autocomplete="off"></div>
 <select id="aisle" class="box" aria-label="Topic"></select>
 <label class="c"><input type="checkbox" id="compact" checked>Compact</label>
 <label class="c"><input type="checkbox" id="pub">Hide CoW database</label></div>
 <div id="grid"></div>
 <div id="foot"></div></main>
-<section id="reach" aria-label="In reach"><div class="top"><h2>In reach from <b id="rfrom"></b></h2>
-<input id="rq" class="box" type="search" placeholder="Search a column, like score" aria-label="Search what is in reach" autocomplete="off"></div><div id="found"></div></section>
 <script src="fields.js"></script>
 <script src="graph.js"></script>
 <script src="app.js"></script></body></html>
