@@ -70,9 +70,10 @@ function join(i){const e=edge(i),a=nm(e.a),b=nm(e.b),L=[];
  return`<div class="join"><div class="cond">${h}</div>${L.map(l=>`<p>${l}</p>`).join('')}${e.note.map(n=>`<p class="note">${esc(n)}</p>`).join('')}
  <p class="by">${e.kind==='nested'?'Declared in the subgraph schema.':e.seen.length?'CoW makes this join in '+e.seen.map(s=>`<a href="${esc(s.u)}">${esc(s.t)}</a>`).join(', ')+'.':"Matched by what the columns hold. I have no CoW query to back this one."}</p></div>`}
 const order=e=>(e.seen.length?0:4)+(RAW.includes(e.b)?3:ALL_CHAINS.includes(e.b)&&!STEP[e.b]?1:0)+(e.far?8:0);
-// What one wagon leads to, by column. The tables before it are left out.
-function leads(i){const been=S.path.slice(0,i+1).map(p=>p.t),by=new Map();
- for(const c of new Set([...G.hold[S.path[i].t].cols.map(c=>c.c),...G.out[S.path[i].t].map(e=>e.x)])){const E=links(S.path[i].t,S.chain,S.far).filter(e=>e.x===c&&!been.includes(e.b)).sort((a,b)=>order(a)-order(b));if(E.length)by.set(c,E)}
+// What one wagon leads to, by column. A table can come back, since a solver leads to all its other settlements.
+// Only a step straight back to the same single row is left out.
+function leads(i){const prev=S.path[i-1]?.t,been=S.path.slice(0,i).map(p=>p.t),by=new Map();
+ for(const c of new Set([...G.hold[S.path[i].t].cols.map(c=>c.c),...G.out[S.path[i].t].map(e=>e.x)])){const E=links(S.path[i].t,S.chain,S.far).filter(e=>e.x===c&&!(e.b===prev&&(e.rows==='one'||e.rows==='if'))).sort((a,b)=>been.includes(a.b)-been.includes(b.b)||order(a)-order(b));if(E.length)by.set(c,E)}
  return by}
 function wagons(){return S.path.map((p,i)=>{const o=S.open,on=!o.link&&o.i===i,e=i&&edge(i);
  return(i?`<button type="button" class="link" data-link="${i}" aria-expanded="${!!o.link&&o.i===i}" title="How ${esc(nm(e.a))} and ${esc(nm(e.b))} match"><span>${esc(e.x)}</span></button>`:'')
@@ -84,11 +85,11 @@ function under(){const o=S.open,i=o.i,id=S.path[i].t;if(o.link)return join(i);
  const pk=(G.hold[id].ids[0]||[]).flatMap(k=>G.hold[id].cols.filter(c=>c.k===k).slice(0,1).map(c=>c.c)),t=T[id],hit=S.path[i].hit;
  const names=[...by.keys(),...t.c.map(c=>c.n).filter(c=>!by.has(c))];
  const row=c=>{const x=col(id,c),d=x?.d||AT.get(id+' '+c)?.d||'',back=!by.has(c)&&links(id,S.chain,S.far).some(e=>e.x===c),key=pk.includes(c)?'PK':by.has(c)||back?'FK':'',in_=`<b>${esc(c)}</b><i>${/^not /.test(x?.t)?'':esc(x?.t||'')}</i><em>${key}</em>`;
-  return by.has(c)?`<button type="button" class="${key.toLowerCase()}" data-word="${esc(c)}" aria-expanded="${o.w===c}" title="${esc(d)}">${in_}</button>`:`<div${c===hit?' class="hit"':''} title="${esc(d+(back?' Leads only to tables already in the train.':''))}">${in_}</div>`};
+  return by.has(c)?`<button type="button" class="${key.toLowerCase()}" data-word="${esc(c)}" aria-expanded="${o.w===c}" title="${esc(d)}">${in_}</button>`:`<div${c===hit?' class="hit"':''} title="${esc(d+(back?' Leads only back to the row you came from.':''))}">${in_}</div>`};
  let h=`<div class="words"><p class="per">${G.hold[id].per?`one row per ${esc(G.hold[id].per)}<br>`:''}${esc(weight(id).t)}</p>${names.map(row).join('')}
  ${by.size?'':`<p>${ETHEREUM_ONLY.includes(id)&&S.chain!=='ethereum'?'Only covers Ethereum. Change the chain to follow it.':S.far?'Leads nowhere new.':'Leads nowhere new on '+SRC[t.src].n+'. Try “Other sources”.'}</p>`}${about(id)}</div>`;
  if(o.w){const L=by.get(o.w),k=nx?L.findIndex(e=>e.b===nx.t&&e.x===nx.x&&e.y===nx.y):-1,n=o.all||L.length<8?L.length:Math.max(6,k+1);
-  h+=`<div class="ends">${L.slice(0,n).map((e,j)=>`<button type="button" class="end" data-b="${e.b}" data-y="${esc(e.y)}" style="--c:${SRC[T[e.b].src].c}"${j===k?' aria-current="true"':''} title="${esc(T[e.b].d)}">${esc(nm(e.b))}${L.some(z=>z!==e&&z.b===e.b)?`<i>${esc(e.y)}</i>`:''}${e.far?`<i>${SRC[T[e.b].src].s}</i>`:''}</button>`).join('')}${n<L.length?`<button type="button" class="dim" data-all>${L.length-n} more</button>`:''}</div>`}
+  h+=`<div class="ends">${L.slice(0,n).map((e,j)=>`<button type="button" class="end" data-b="${e.b}" data-y="${esc(e.y)}" style="--c:${SRC[T[e.b].src].c}"${j===k?' aria-current="true"':''} title="${esc(T[e.b].d)}">${esc(nm(e.b))}${L.some(z=>z!==e&&z.b===e.b)?`<i>${esc(e.y)}</i>`:''}${e.far?`<i>${SRC[T[e.b].src].s}</i>`:''}${S.path.slice(0,i).some(p=>p.t===e.b)?'<i>again</i>':''}</button>`).join('')}${n<L.length?`<button type="button" class="dim" data-all>${L.length-n} more</button>`:''}</div>`}
  return h}
 function about(id){const t=T[id],when=clock(id),docs=[...t.docs.map(d=>[d.t,d.u]),...(t.code?[[t.src==='postgres'?'Schema notes':'Source code',t.code]]:[])];
  return`<details${S.notes?' open':''}><summary>notes and docs</summary><p>${esc(t.d)}</p><p><code>${esc(full(id))}</code></p>
