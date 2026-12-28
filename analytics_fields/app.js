@@ -50,7 +50,7 @@ function side(){const q=$('tq').value.trim().toLowerCase();let h='';
  $('tables').innerHTML=h||'<p class="none">No table with that name.</p>'}
 
 // ---- the train: one wagon per table, coupled by the column that joins them. Only what was clicked is open.
-// S.open: i is the wagon. With link, its coupling is open. With w, that column shows where it leads. With info, the table's details.
+// S.open: i is the wagon. With link, its coupling is open. With w, that column shows where it leads.
 function join(i){const e=edge(i),a=nm(e.a),b=nm(e.b),L=[];
  const eq=(x,y,op='=')=>`<div><b>${esc(a)}</b>.${esc(x)} <em>${op}</em> <b>${esc(b)}</b>.${esc(y)}</div>`;
  let h=e.kind==='cut'?`<div>date_trunc('${STEP[e.b]}', <b>${esc(a)}</b>.${esc(e.x)}) <em>=</em> <b>${esc(b)}</b>.${esc(e.y)}</div>`:eq(e.x,e.y,e.kind==='list'?'in':e.kind==='nested'?'→':'=');
@@ -79,26 +79,29 @@ function wagons(){return S.path.map((p,i)=>{const o=S.open,on=!o.link&&o.i===i,e
   +`<div class="wagon${on?' on':''}" style="--c:${SRC[T[p.t].src].c}"><button type="button" data-w="${i}" aria-expanded="${on}" title="${esc(T[p.t].d)}">${esc(nm(p.t))}</button>${on&&i?`<button type="button" class="x" data-cut="${i}" aria-label="Remove ${esc(nm(p.t))} and what follows" title="Remove from here">×</button>`:''}</div>`}).join('')}
 function under(){const o=S.open,i=o.i,id=S.path[i].t;if(o.link)return join(i);
  const by=leads(i),nx=S.path[i+1];
- if(!by.has(o.w))o.w=by.size===1&&!o.info?[...by.keys()][0]:null;
- let h=`<div class="words">${[...by.keys()].map(c=>`<button type="button" data-word="${esc(c)}" aria-expanded="${o.w===c}" title="${esc(col(id,c)?.d||'')}">${esc(c)}</button>`).join('')||`<p>${ETHEREUM_ONLY.includes(id)&&S.chain!=='ethereum'?'Only covers Ethereum. Change the chain to follow it.':S.far?'Leads nowhere new.':'Leads nowhere new on '+SRC[T[id].src].n+'. Try “Other sources”.'}</p>`}<button type="button" class="dim" data-info aria-expanded="${!!o.info}">about this table</button></div>`;
- if(o.info)h+=about(id);
- else if(o.w){const L=by.get(o.w),k=nx?L.findIndex(e=>e.b===nx.t&&e.x===nx.x&&e.y===nx.y):-1,n=o.all||L.length<8?L.length:Math.max(6,k+1);
+ if(!by.has(o.w))o.w=by.size===1?[...by.keys()][0]:null;
+ // The columns that lead somewhere come first, in color. The rest are plain text.
+ const pk=(G.hold[id].ids[0]||[]).flatMap(k=>G.hold[id].cols.filter(c=>c.k===k).slice(0,1).map(c=>c.c)),t=T[id],hit=S.path[i].hit;
+ const names=[...by.keys(),...t.c.map(c=>c.n).filter(c=>!by.has(c))];
+ const row=c=>{const x=col(id,c),d=x?.d||AT.get(id+' '+c)?.d||'',back=!by.has(c)&&links(id,S.chain,S.far).some(e=>e.x===c),key=pk.includes(c)?'PK':by.has(c)||back?'FK':'',in_=`<b>${esc(c)}</b><i>${/^not /.test(x?.t)?'':esc(x?.t||'')}</i><em>${key}</em>`;
+  return by.has(c)?`<button type="button" class="${key.toLowerCase()}" data-word="${esc(c)}" aria-expanded="${o.w===c}" title="${esc(d)}">${in_}</button>`:`<div${c===hit?' class="hit"':''} title="${esc(d+(back?' Leads only to tables already in the train.':''))}">${in_}</div>`};
+ let h=`<div class="words"><p class="per">${G.hold[id].per?`one row per ${esc(G.hold[id].per)}<br>`:''}${esc(weight(id).t)}</p>${names.map(row).join('')}
+ ${by.size?'':`<p>${ETHEREUM_ONLY.includes(id)&&S.chain!=='ethereum'?'Only covers Ethereum. Change the chain to follow it.':S.far?'Leads nowhere new.':'Leads nowhere new on '+SRC[t.src].n+'. Try “Other sources”.'}</p>`}${about(id)}</div>`;
+ if(o.w){const L=by.get(o.w),k=nx?L.findIndex(e=>e.b===nx.t&&e.x===nx.x&&e.y===nx.y):-1,n=o.all||L.length<8?L.length:Math.max(6,k+1);
   h+=`<div class="ends">${L.slice(0,n).map((e,j)=>`<button type="button" class="end" data-b="${e.b}" data-y="${esc(e.y)}" style="--c:${SRC[T[e.b].src].c}"${j===k?' aria-current="true"':''} title="${esc(T[e.b].d)}">${esc(nm(e.b))}${L.some(z=>z!==e&&z.b===e.b)?`<i>${esc(e.y)}</i>`:''}${e.far?`<i>${SRC[T[e.b].src].s}</i>`:''}</button>`).join('')}${n<L.length?`<button type="button" class="dim" data-all>${L.length-n} more</button>`:''}</div>`}
  return h}
-function about(id){const t=T[id],g=G.hold[id],when=clock(id),docs=[...t.docs.map(d=>[d.t,d.u]),...(t.code?[[t.src==='postgres'?'Schema notes':'Source code',t.code]]:[])];
- return`<div class="card about"><p>${esc(t.d)}</p>
- <dl>${g.per?`<dt>One row per</dt><dd>${esc(g.per)}</dd>`:''}<dt>Name</dt><dd><code>${esc(full(id))}</code></dd><dt>Size</dt><dd>${W(weight(id))}</dd>
- ${t.src==='dune'&&!LOOKUP.includes(id)?`<dt>Date</dt><dd>${when?`<code>${esc(when)}</code>${t.part&&t.part!==when?`, and <code>${esc(t.part)}</code> to keep it fast`:''}`:'None. Go through <code>blocks</code> to pick a period.'}</dd>`:''}
- ${t.route?`<dt>Ask with</dt><dd><code>${esc(t.route)}</code></dd>`:''}</dl>${REPEATS[id]?`<p class="note">${esc(REPEATS[id])}</p>`:''}${t.note?`<p class="note">${esc(t.note)}</p>`:''}
- <div class="cols">${t.c.map(c=>{const d=c.d||AT.get(id+' '+c.n)?.d||'';return`<div${c.n===S.path[S.open.i].hit?' class="hit"':''} title="${esc(d)}"><b>${esc(c.n)}</b>: <i>${esc(c.t||'?')}</i>${d?` <s># ${esc(d)}</s>`:''}</div>`}).join('')}</div>
- ${docs.length?`<p class="docs">${docs.map(l=>`<a href="${esc(l[1])}">${esc(l[0])}</a>`).join('')}</p>`:''}</div>`}
+function about(id){const t=T[id],when=clock(id),docs=[...t.docs.map(d=>[d.t,d.u]),...(t.code?[[t.src==='postgres'?'Schema notes':'Source code',t.code]]:[])];
+ return`<details${S.notes?' open':''}><summary>notes and docs</summary><p>${esc(t.d)}</p><p><code>${esc(full(id))}</code></p>
+ ${t.src==='dune'&&!LOOKUP.includes(id)?`<p>${when?`Date: <code>${esc(when)}</code>${t.part&&t.part!==when?`. Filter on <code>${esc(t.part)}</code> too, to keep it fast.`:''}`:'No date column. Go through <code>blocks</code> to pick a period.'}</p>`:''}
+ ${t.route?`<p>Ask with <code>${esc(t.route)}</code></p>`:''}${REPEATS[id]?`<p class="note">${esc(REPEATS[id])}</p>`:''}${t.note?`<p class="note">${esc(t.note)}</p>`:''}
+ ${docs.length?`<p class="docs">${docs.map(l=>`<a href="${esc(l[1])}">${esc(l[0])}</a>`).join('')}</p>`:''}</details>`}
 function paths(){$('train').innerHTML=wagons();$('under').innerHTML=under();wires()}
 // Put the open part below what was clicked, and draw the lines.
 function wires(){const m=$('map').getBoundingClientRect(),o=S.open,top=o.link?$('train').querySelector(`[data-link="${o.i}"]`):$('train').querySelectorAll('.wagon')[o.i],u=$('under');
  u.style.marginLeft=Math.max(0,top.offsetLeft+(o.link?top.offsetWidth/2-24:0))+'px';
  const at=e=>{const b=e.getBoundingClientRect();return{l:b.left-m.left,r:b.right-m.left,t:b.top-m.top,b:b.bottom-m.top,y:(b.top+b.bottom)/2-m.top}},a=at(top),f=at(u.firstElementChild);
  let d=`M${f.l+24} ${o.link?a.y+12:a.b}V${f.t}`;const w=u.querySelector('[data-word][aria-expanded=true]');
- if(w&&!o.info){const s=at(w),E=[...u.querySelectorAll('.end')].map(at),x=(at(u.firstElementChild).r+E[0].l)/2;d+=`M${s.r} ${s.y}H${x}`;for(const e of E)d+=`M${x} ${s.y}V${e.y}H${e.l}`}
+ if(w){const s=at(w),E=[...u.querySelectorAll('.end')].map(at),x=(at(u.firstElementChild).r+E[0].l)/2;d+=`M${s.r} ${s.y}H${x}`;for(const e of E)d+=`M${x} ${s.y}V${e.y}H${e.l}`}
  $('wires').innerHTML=`<path d="${d}"/>`}
 
 // ---- what can be reached from the last table
@@ -139,15 +142,14 @@ const calm=()=>matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smo
 // Draw again, bring what is open into view and keep the keyboard where the click was.
 function go(path,open,focus){S.path=path;S.open=open;S.view='path';$('rq').value='';draw();
  const box=$('stage'),u=$('under'),t=$('train').querySelectorAll('.wagon')[open.i];const right=u.lastElementChild.getBoundingClientRect().right-box.getBoundingClientRect().left+box.scrollLeft+24;
- box.scrollTo({left:Math.min(Math.max(0,right-box.clientWidth),Math.max(0,t.offsetLeft-16)),behavior:calm()});
+ box.scrollTo({left:Math.max(0,open.w&&small()?right-box.clientWidth:Math.min(right-box.clientWidth,t.offsetLeft-16)),behavior:calm()});
  (focus&&document.querySelector(focus)||t.firstElementChild).focus({preventScroll:true})}
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
  const o=S.open;
- if(d.start){$('side').classList.remove('show');go([{t:d.start,hit:d.c}],d.c&&!links(d.start,S.chain,S.far).some(e=>e.x===d.c)?{i:0,info:true}:{i:0,w:d.c})}
+ if(d.start){$('side').classList.remove('show');go([{t:d.start,hit:d.c}],{i:0,w:d.c})}
  else if(d.w)go(S.path,{i:+d.w});
  else if(d.link)go(S.path,o.link&&o.i===+d.link?{i:S.path.length-1}:{i:+d.link,link:true},`[data-link="${d.link}"]`);
- else if(d.word)go(S.path,{i:o.i,w:o.w===d.word&&!o.info?null:d.word},`[data-word="${d.word}"]`);
- else if('info'in d)go(S.path,{i:o.i,info:!o.info},'[data-info]');
+ else if(d.word)go(S.path,{i:o.i,w:o.w===d.word?null:d.word},`[data-word="${d.word}"]`);
  else if('all'in d)go(S.path,{...o,all:true},'.end:nth-child(7)');
  else if(d.b)go([...S.path.slice(0,o.i+1),{t:d.b,x:o.w,y:d.y}],{i:o.i+1});
  else if(d.cut)go(S.path.slice(0,+d.cut),{i:+d.cut-1});
@@ -164,6 +166,7 @@ function panel(){if(small())$('side').classList.toggle('show');else S.L=!S.L;pan
 addEventListener('resize',panels);
 $('q').addEventListener('input',e=>{S.q=e.target.value;grid();$('grid').scrollTop=0;save()});
 $('tq').addEventListener('input',side);
+$('under').addEventListener('toggle',e=>{S.notes=e.target.open;wires();save()},true);
 $('rq').addEventListener('input',reach);
 $('far').addEventListener('change',e=>{S.far=e.target.checked;draw()});
 $('chain').addEventListener('change',e=>{S.chain=e.target.value;S.path=fit(S.path);S.open={i:Math.min(S.open.i,S.path.length-1)};draw()});

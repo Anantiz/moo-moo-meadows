@@ -5,7 +5,8 @@ which column. It writes no queries. It shows what can be joined, and what goes w
 
 Open `index.html` in a browser. There is nothing to install.
 
-- **paths**: a train of tables. Click a table to see the columns that lead somewhere, then a column to see where.
+- **paths**: a train of tables. Click a table to see its columns. The colored ones lead
+  somewhere: amber is part of the key (PK), blue points elsewhere (FK). Click one to see where.
   Pick a table there and it joins the train. Only what you clicked is open. Picking from a table in the
   middle replaces what follows it.
 - **The link between two tables**: click it for the full match, how many rows to expect and the traps.
@@ -23,7 +24,7 @@ Open `index.html` in a browser. There is nothing to install.
 
 ## How the links are made
 
-Dune declares no foreign keys. `graph.js` says what each column holds (an order, a block, a token) and what
+Dune declares no keys, so the PK and FK labels are worked out here. `graph.js` says what each column holds (an order, a block, a token) and what
 makes a row unique in each table. Two columns that hold the same thing make a link, and the unique columns say
 whether a join returns one row or many. `SEEN` lists the joins found in CoW's public queries, with the lines.
 
