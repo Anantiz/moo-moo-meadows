@@ -1,6 +1,6 @@
 """Scatter plots of CoW Protocol fills on Base, 25 February to 17 March 2025.
 
-python analytics.py fetch      download a random sample of auctions, and their orders, into cache/
+python analytics.py fetch      download a random sample of auctions, extra buy orders, and their orders, into cache/
 python analytics.py process    turn cache/ into one table, out/fills.parquet
 python analytics.py chart      draw every pair of measures in one image, out/scatter_matrix.png
 
@@ -30,7 +30,8 @@ import polars as pl
 HERE = pathlib.Path(__file__).parent
 CACHE, OUT = HERE / "cache", HERE / "out"
 API = "https://api.cow.fi/base/api"
-NODE = "https://mainnet.base.org"             # public Base node, only asked for token decimals
+NODE = "https://mainnet.base.org"             # public Base node: token decimals, and transactions by hash
+LOG_NODE = "https://base.api.pocket.network"  # free, no key. NODE refuses eth_getLogs, this one accepts it
 
 # How many auction IDs to draw per week. About 4 in 10 exist. Raise a number and run fetch again:
 # what is already in cache/ is not downloaded twice.
@@ -41,6 +42,13 @@ WEEKS = [
     ("4 - 10 Mar",       2400,        (24_269_000, 24_325_000), (27_128_527, 27_430_926)),
     ("11 - 17 Mar",      600,         (24_321_895, 24_375_300), (27_430_927, 27_733_326)),
 ]
+
+# Buy orders are rare, so extra ones are drawn on top of the sample above. Raise it and run fetch again.
+EXTRA_BUYS_PER_WEEK = 100
+
+SETTLEMENT = "0x9008d19f58aabd9ed0d60971565aa8510560ab41"      # the contract every CoW trade goes through
+TRADE_EVENT = "0xa07a543ab8a018198e99ca0184c93fe9050a79400a0a723441f84de1d972cc17"
+LOG_BLOCKS = 10_000                           # blocks per eth_getLogs request
 
 ETH, WETH = "0x" + "e" * 40, "0x4200000000000000000000000000000000000006"
 WEI = 10**18
@@ -110,14 +118,134 @@ def drawn_ids():
             yield week, blocks, i
 
 
+def extra_buys():
+    """The extra buy fills chosen by find_buys, as (week, auction ID, order ID)."""
+    file = CACHE / "extra_buys.json"
+    return json.loads(file.read_text()) if file.exists() else []
+
+
 def settled_solutions():
-    """Winning solutions that reached the chain. A win that never settled traded nothing."""
+    """Winning solutions that reached the chain. A win that never settled traded nothing.
+
+    The last value is None for the random sample. For an extra buy it is the order that was drawn:
+    the other orders of that solution came along with it, they were not drawn.
+    """
+    def winners(auction):
+        return [s for s in auction["solutions"] if s["isWinner"] and s.get("txHash")]
+
     for week, (first, last), i in drawn_ids():
         auction = cached(f"/v2/solver_competition/{i}")
         if auction and first <= auction["auctionStartBlock"] <= last:
-            for solution in auction["solutions"]:
-                if solution["isWinner"] and solution.get("txHash"):
-                    yield week, auction, solution
+            for solution in winners(auction):
+                yield week, auction, solution, None
+    for week, i, uid in extra_buys():
+        if auction := cached(f"/v2/solver_competition/{i}"):
+            for solution in winners(auction):
+                if uid in {t["id"] for t in solution["orders"]}:
+                    yield week, auction, solution, uid
+
+
+def ask_node(node, calls):
+    """Send calls, a list of (method, params), in one request. The results, in the same order."""
+    body = json.dumps([{"jsonrpc": "2.0", "id": n, "method": method, "params": params}
+                       for n, (method, params) in enumerate(calls)]).encode()
+    for attempt in range(6):
+        time.sleep(0.5 * 2**attempt)          # at most 2 requests a second, slower after each refusal
+        try:
+            request = urllib.request.Request(node, body, {
+                "Content-Type": "application/json", "User-Agent": "analytics-sample"})
+            answers = json.loads(urllib.request.urlopen(request, timeout=60).read())
+            if isinstance(answers, dict):     # some nodes answer a list of one call without the list
+                answers = [answers]
+            results = {a["id"]: a["result"] for a in answers}
+            if all(results[n] is not None for n in range(len(calls))):
+                return [results[n] for n in range(len(calls))]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass                              # refused, cut off, or an error instead of a result
+    raise SystemExit(f"{node} keeps refusing. Wait a little, then run again to carry on.")
+
+
+def list_trades():
+    """Every fill of the three weeks, from the chain: (block, transaction, place in it, order ID)."""
+    first, last = WEEKS[0][3][0], WEEKS[-1][3][1]
+    starts = range(first, last + 1, LOG_BLOCKS)
+    files = {start: CACHE / f"trades_{start}_{min(start + LOG_BLOCKS - 1, last)}.json" for start in starts}
+    todo = [start for start in starts if not files[start].exists()]
+    print(f"lists of trades: {len(starts) - len(todo)} in cache, {len(todo)} to download", flush=True)
+    for start in todo:
+        logs, = ask_node(LOG_NODE, [("eth_getLogs", [{
+            "address": SETTLEMENT, "topics": [TRADE_EVENT],
+            "fromBlock": hex(start), "toBlock": hex(min(start + LOG_BLOCKS - 1, last))}])])
+        if not logs:
+            raise SystemExit(f"{LOG_NODE} found no trade from block {start}. That can't be right, run again later.")
+        place, trades = Counter(), []
+        for log in sorted(logs, key=lambda log: (int(log["blockNumber"], 16), int(log["logIndex"], 16))):
+            tx = log["transactionHash"]
+            # The order ID, 56 bytes, comes last in the event, padded to 64.
+            trades.append((int(log["blockNumber"], 16), tx, place[tx], "0x" + log["data"][-128:-16]))
+            place[tx] += 1
+        save(files[start], json.dumps(trades).encode())
+    return [trade for start in starts for trade in json.loads(files[start].read_text())]
+
+
+def decode_settlement(calldata):
+    """The auction ID and the kind of each trade. None if the contract was called through another one."""
+    raw = bytes.fromhex(calldata[2:])
+    if raw[:4].hex() != "13d79a0b":           # settle(tokens, clearingPrices, trades, interactions)
+        return None
+    args = raw[4:]
+
+    def word(at):
+        return int.from_bytes(args[at:at + 32], "big")
+
+    trades, kinds = word(64), []
+    for n in range(word(trades)):
+        trade = trades + 32 + word(trades + 32 + 32 * n)
+        kinds.append("buy" if word(trade + 32 * 8) & 1 else "sell")     # lowest bit of the trade's flags
+    return int.from_bytes(raw[-8:], "big"), kinds
+
+
+def find_buys():
+    """Choose the extra buy fills: one random fill per order, then random orders until there are enough.
+
+    One fill per order, so an order filled thousands of times has the same chance as any other.
+    """
+    fills = {}
+    for block, tx, place, uid in list_trades():
+        fills.setdefault(uid, []).append((block, tx, place))
+    draw = random.Random(65)
+    one_each = [(uid, *draw.choice(fills[uid])) for uid in sorted(fills)]
+    draw.shuffle(one_each)
+
+    file = CACHE / "settlements.json"
+    settlements = json.loads(file.read_text()) if file.exists() else {}
+    sampled = {i for _, _, i in drawn_ids()}  # a fill already in the random sample is not added twice
+    chosen = []
+    try:
+        for week, _, _, (first, last) in WEEKS:
+            candidates, buys, read = [c for c in one_each if first <= c[1] <= last], [], 0
+            for batch in itertools.batched(candidates, 10):
+                if len(buys) >= EXTRA_BUYS_PER_WEEK:
+                    break
+                todo = sorted({tx for _, _, tx, _ in batch} - settlements.keys())
+                if todo:
+                    answers = ask_node(NODE, [("eth_getTransactionByHash", [tx]) for tx in todo])
+                    settlements.update({tx: decode_settlement(a["input"]) for tx, a in zip(todo, answers)})
+                for uid, _, tx, place in batch:
+                    if settlements[tx]:
+                        auction, kinds = settlements[tx]
+                        if kinds[place] == "buy" and auction not in sampled:
+                            buys.append((week, auction, uid))
+                read += len(batch)
+                if read % 500 == 0:
+                    save(file, json.dumps(settlements).encode())
+                    print(f"  {week}: {len(buys)} buy orders among {read} orders", flush=True)
+            chosen += buys[:EXTRA_BUYS_PER_WEEK]
+            print(f"{week}: {len(buys[:EXTRA_BUYS_PER_WEEK])} extra buy orders, after reading {read} orders "
+                  f"of {len(candidates)}", flush=True)
+    finally:                                  # also after Ctrl+C: keep what was read
+        save(file, json.dumps(settlements).encode())
+    save(CACHE / "extra_buys.json", json.dumps(chosen).encode())
 
 
 def fetch_decimals(tokens):
@@ -144,7 +272,7 @@ def fetch_decimals(tokens):
 def describe_orders(new):
     """Write cache/orders_meta.json: what the cached orders are. Recounted from the files each time."""
     weeks = {}
-    for week, _, solution in settled_solutions():
+    for week, _, solution, _ in settled_solutions():
         weeks.setdefault(week, set()).update(t["id"] for t in solution["orders"])
     files = list(CACHE.glob("v1_orders_*.json"))
     orders = [order for file in files if (order := json.loads(file.read_text()))]
@@ -176,7 +304,10 @@ def describe_orders(new):
 def fetch():
     CACHE.mkdir(exist_ok=True)
     download_all("auctions", [f"/v2/solver_competition/{i}" for _, _, i in drawn_ids()])
-    trades = [t for _, _, solution in settled_solutions() for t in solution["orders"]]
+    find_buys()
+    download_all("auctions of the extra buy orders",
+                 sorted({f"/v2/solver_competition/{i}" for _, i, _ in extra_buys()}))
+    trades = [t for _, _, solution, _ in settled_solutions() for t in solution["orders"]]
     # The auction lacks the order's limits and its kind (buy or sell), so ask for each order once.
     before = len(list(CACHE.glob("v1_orders_*.json")))
     try:
@@ -229,7 +360,7 @@ def one_fill(trade, order, prices, clearing):
 
 def process():
     rows, skipped = [], 0
-    for week, auction, solution in settled_solutions():
+    for week, auction, solution, drawn in settled_solutions():
         prices = {t.lower(): int(p) for t, p in auction["auction"]["prices"].items()}
         clearing = {t.lower(): int(p) for t, p in solution["clearingPrices"].items()}
         fills = [one_fill(t, cached(f"/v1/orders/{t['id']}"), prices, clearing) for t in solution["orders"]]
@@ -241,10 +372,10 @@ def process():
         reward = sum(int(s["score"]) for s in auction["solutions"] if s["isWinner"]) - reference
         rows += [{
             "week": week, "auction_id": auction["auctionId"], "block": auction["auctionStartBlock"],
-            "solver": solution["solverAddress"], **fill,
+            "solver": solution["solverAddress"], "extra_buy": drawn is not None, **fill,
             "score_eth": int(solution["score"]) / WEI, "reference_score_eth": reference / WEI,
             "reward_ratio": reward / WEI / sum(f["volume_eth"] for f in fills),
-        } for fill in fills]
+        } for fill in fills if drawn in (None, fill["order_uid"])]
 
     decimals = json.loads((CACHE / "decimals.json").read_text())
     table = pl.DataFrame(rows, infer_schema_length=None).with_columns(
@@ -330,12 +461,15 @@ def chart():
         axis.spines[["top", "right"]].set_visible(False)
         axis.tick_params(length=0)
 
+    extra = table["extra_buy"].sum()
     weeks = table.group_by("week").agg(pl.len(), pl.col("block").min()).sort("block")
     zeros = [f"{MEASURES[c][0].lower()} {(table[c] <= 0).sum()}" for c in columns if (table[c] <= 0).any()]
     notes = [
-        f"One dot = one fill: one order executed in one auction. {len(table):,} fills, random sample.",
+        f"One dot = one fill: one order executed in one auction. {len(table):,} fills: "
+        + f"{len(table) - extra:,} from random auctions, {extra:,} buy orders added on purpose.",
+        "So neither the share of orange nor the size of each week is real: compare where dots are, not how many.",
+        "An added dot is one random fill of one order: there, orders filled many times count only once.",
         "Fills per week: " + ", ".join(f"{week} {count}" for week, count, _ in weeks.iter_rows()) + ".",
-        "Weeks are not sampled equally: compare where dots are, not how many each week has.",
         "All axes are logarithmic: equal distances multiply the value, they don't add to it.",
     ]
     if zeros:

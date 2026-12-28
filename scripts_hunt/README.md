@@ -14,7 +14,8 @@ python analytics.py process    # 2. turn them into one table  -> out/fills.parqu
 python analytics.py chart      # 3. draw all the charts       -> out/scatter_matrix.png
 ```
 
-Only `fetch` uses the network. From an empty `cache/` it takes about 15 minutes. Stop it with Ctrl+C
+Only `fetch` uses the network. From an empty `cache/` it takes 30 to 50 minutes, mostly to find the extra
+buy orders. Stop it with Ctrl+C
 whenever you like: the next run carries on. After changing a formula, rerun `process` and `chart`. After
 changing the look, only `chart`.
 
@@ -32,6 +33,26 @@ About 4 IDs in 10 are real auctions. Raise a number and run `fetch` again: it ke
 has and downloads only the new ones (up to about 5,000 per week, beyond that the draw changes).
 
 Weeks are not sampled equally, so don't compare how many dots each has.
+
+## The extra buy orders
+
+Only 1 to 3 orders in 100 are buys, so a random sample has almost none. `fetch` adds 100 per week
+(`EXTRA_BUYS_PER_WEEK`), found on the chain instead of in the CoW API:
+
+1. List every trade of the three weeks with `eth_getLogs` on `base.api.pocket.network`, a free node that
+   needs no key. 91 requests of 10,000 blocks. Each trade comes with its order ID.
+2. Draw one random fill per order, then put the orders in random order.
+3. Read their transactions, 10 at a time, on `mainnet.base.org`. The calldata of a settlement says buy or
+   sell, and ends with the auction ID. Stop at 100 buys in each week.
+4. Download only those auctions and orders from the CoW API.
+
+What it does to the charts:
+
+- **The share of orange is not real.** Buys were added on purpose, sells were not.
+- **An added dot stands for an order, not for a fill.** An order filled 5,000 times has the same chance as
+  one filled once, so repeated filling only shows in the random sample.
+
+The column `extra_buy` in the table is true for the added fills. Filter on it to get the random sample back.
 
 ## What is in the cache
 
