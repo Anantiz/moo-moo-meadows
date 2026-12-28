@@ -1,14 +1,23 @@
 # Analytics fields
 
 Every CoW Protocol data field useful for analytics, in a page that looks like a table editor.
-Tick the fields a question needs: the basket shows which tables have them and writes a starter query.
+Tables are grouped by the question they answer, so the same data from Dune, the API and CoW's database
+sits together. `Compact` switches between one line per field and the full grid.
+
+Tick the fields a question needs, and the basket writes the code:
+
+- **CoW's open API**: a Polars script. Save it as `basket.py` and run `python basket.py`. It keeps every
+  answer in `cache/` and saves the table as `basket.parquet`. Polars is in `scripts_hunt/flake.nix`.
+- **Dune**: SQL. When a basket mixes both, download the Dune result as `dune.csv` and the script joins it.
+- **CoW's database** and the **subgraph**: SQL and GraphQL to copy.
 
 Open `index.html` in a browser. There is nothing to install.
 
 | File | What |
 |---|---|
 | `index.html`, `style.css` | the page |
-| `app.js` | the grid, the basket, the starter queries |
+| `app.js` | the table groups, the grid, the basket, the SQL |
+| `script.js` | writes the Polars script |
 | `fields.js` | the data, one record per line |
 
 ## The data
