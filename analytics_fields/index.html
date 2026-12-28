@@ -15,8 +15,9 @@
 <input id="tq" class="box" type="search" placeholder="Search tables…" aria-label="Search tables" autocomplete="off"></div>
 <nav id="tables" aria-label="Tables"></nav></aside>
 <main><div id="tabs"></div>
-<div id="pathbar" class="bar"><div id="reach"><input id="rq" class="box" type="search" placeholder="Find a column, like score" aria-label="Find a column from the last table" autocomplete="off"><div id="found" hidden></div></div><label class="c" title="Also show the API, the subgraph and CoW's database"><input type="checkbox" id="far">Other sources</label></div>
-<div id="stage"><div id="map"><svg id="wires" aria-hidden="true"></svg><div id="train"></div><div id="under"></div></div></div>
+<div id="pathbar" class="bar"><div id="reach"><input id="rq" class="box" type="search" placeholder="Find a column, like score" aria-label="Find a column from the last table" autocomplete="off"><div id="found" hidden></div></div><div class="zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="-0.1" aria-label="Zoom out">−</button><button type="button" data-zoom="1" id="pct" aria-label="Reset the zoom">100%</button><button type="button" data-zoom="0.1" aria-label="Zoom in">+</button></div>
+<label class="c" title="Also show the API, the subgraph and CoW's database"><input type="checkbox" id="far">Other sources</label></div>
+<div id="stage"><div id="map"><svg id="wires" aria-hidden="true"></svg><div id="tree"></div></div></div>
 <div id="bar" class="bar"><div id="find"><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg><input id="q" type="search" placeholder="Search a field, like volume, score or fee" aria-label="Search fields" autocomplete="off"></div>
 <select id="aisle" class="box" aria-label="Topic"></select>
 <label class="c"><input type="checkbox" id="compact" checked>Compact</label>
