@@ -15,7 +15,7 @@
             (python3.withPackages (p: with p; [
               requests          # call the CoW API
               pandas            # tables
-              polars            # tables, used by the scripts from analytics_fields
+              polars            # tables, for the local analytics
               matplotlib        # charts
               duckdb            # SQL on local CSV and JSON files
               hexbytes          # needed by circuit-breaker-validator
