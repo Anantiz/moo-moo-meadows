@@ -1,2 +1,8 @@
-!odd_auctions.py
-!chart.py
+# The repo ignores everything by default: list what git should keep.
+!/analytics.py
+!/README.md
+!/flake.lock
+
+# Downloaded or generated, never committed.
+/cache/
+/out/

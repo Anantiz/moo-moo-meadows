@@ -1,0 +1,365 @@
+"""Scatter plots of CoW Protocol fills on Base, 25 February to 17 March 2025.
+
+python analytics.py fetch      download a random sample of auctions, and their orders, into cache/
+python analytics.py process    turn cache/ into one table, out/fills.parquet
+python analytics.py chart      draw every pair of measures in one image, out/scatter_matrix.png
+
+See README.md for what each column means.
+"""
+import argparse
+import itertools
+import json
+import math
+import os
+import pathlib
+import random
+import time
+import urllib.error
+import urllib.request
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import UTC, datetime
+from fractions import Fraction
+
+import matplotlib
+
+matplotlib.use("Agg")                         # draw to files, no window needed
+import matplotlib.pyplot as plt
+import polars as pl
+
+HERE = pathlib.Path(__file__).parent
+CACHE, OUT = HERE / "cache", HERE / "out"
+API = "https://api.cow.fi/base/api"
+NODE = "https://mainnet.base.org"             # public Base node, only asked for token decimals
+
+# How many auction IDs to draw per week. About 4 in 10 exist. Raise a number and run fetch again:
+# what is already in cache/ is not downloaded twice.
+# Base makes a block every 2 s, so blocks are dates. The IDs are a bit wider than the blocks.
+WEEKS = [
+    # week               IDs to draw  auction IDs                blocks
+    ("25 Feb - 3 Mar",   600,         (24_216_535, 24_269_200), (26_826_127, 27_128_526)),
+    ("4 - 10 Mar",       2400,        (24_269_000, 24_325_000), (27_128_527, 27_430_926)),
+    ("11 - 17 Mar",      600,         (24_321_895, 24_375_300), (27_430_927, 27_733_326)),
+]
+
+ETH, WETH = "0x" + "e" * 40, "0x4200000000000000000000000000000000000006"
+WEI = 10**18
+
+
+# --- 1. fetch -----------------------------------------------------------------------------------
+
+def cache_file(path):
+    return CACHE / (path.strip("/").replace("/", "_") + ".json")
+
+
+def cached(path):
+    if not cache_file(path).exists():
+        raise SystemExit(f"{path} is not in cache/. Run: python analytics.py fetch")
+    return json.loads(cache_file(path).read_text())
+
+
+def save(file, data):
+    """Write to a temporary file, then rename, so that Ctrl+C can't leave half a file."""
+    temporary = file.with_name(file.name + ".tmp")
+    temporary.write_bytes(data)
+    os.replace(temporary, file)
+
+
+def download(path):
+    """Save one API answer. True if it worked."""
+    for attempt in range(5):
+        time.sleep(0.5 * 2**attempt)          # 4 workers x 2 a second = 8, the API allows 10
+        try:
+            request = urllib.request.Request(API + path, headers={"User-Agent": "analytics-sample"})
+            body = urllib.request.urlopen(request, timeout=30).read()
+            json.loads(body)
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                continue
+            body = b"null"                    # normal: many IDs have no auction behind them
+        except (OSError, ValueError):
+            continue
+        save(cache_file(path), body)
+        return True
+    return False
+
+
+def download_all(what, paths):
+    todo = [p for p in paths if not cache_file(p).exists()]
+    print(f"{what}: {len(paths) - len(todo)} in cache, {len(todo)} to download", flush=True)
+    failed, start = 0, time.monotonic()
+    pool = ThreadPoolExecutor(4)
+    try:
+        for n, job in enumerate(as_completed([pool.submit(download, p) for p in todo]), 1):
+            failed += not job.result()
+            if failed == n == 20:
+                raise SystemExit("The first 20 downloads all failed. Check the network, then run again.")
+            if n % 100 == 0 or n == len(todo):
+                left = (time.monotonic() - start) / n * (len(todo) - n)
+                print(f"  {n}/{len(todo)}, about {left / 60:.1f} min left", flush=True)
+    finally:
+        pool.shutdown(cancel_futures=True)
+    if failed:
+        raise SystemExit(f"{failed} downloads failed. Run again to retry only those.")
+
+
+def drawn_ids():
+    """The random auction IDs of each week. Same IDs on every run."""
+    for week, count, ids, blocks in WEEKS:
+        for i in random.Random(65).sample(range(*ids), count):
+            yield week, blocks, i
+
+
+def settled_solutions():
+    """Winning solutions that reached the chain. A win that never settled traded nothing."""
+    for week, (first, last), i in drawn_ids():
+        auction = cached(f"/v2/solver_competition/{i}")
+        if auction and first <= auction["auctionStartBlock"] <= last:
+            for solution in auction["solutions"]:
+                if solution["isWinner"] and solution.get("txHash"):
+                    yield week, auction, solution
+
+
+def fetch_decimals(tokens):
+    """The API gives prices per 10^18 raw units. Decimals turn that into the price of 1 token."""
+    file = CACHE / "decimals.json"
+    known = json.loads(file.read_text()) if file.exists() else {ETH: 18}
+    todo = sorted(tokens - known.keys())
+    print(f"token decimals: {len(tokens) - len(todo)} in cache, {len(todo)} to download", flush=True)
+    for batch in itertools.batched(todo, 10):
+        calls = [{"jsonrpc": "2.0", "id": n, "method": "eth_call",
+                  "params": [{"to": token, "data": "0x313ce567"}, "latest"]}      # decimals()
+                 for n, token in enumerate(batch)]
+        request = urllib.request.Request(NODE, json.dumps(calls).encode(), {
+            "Content-Type": "application/json", "User-Agent": "analytics-sample"})
+        for answer in json.loads(urllib.request.urlopen(request, timeout=30).read()):
+            if len(answer.get("result", "")) > 2:
+                known[batch[answer["id"]]] = int(answer["result"], 16)
+        save(file, json.dumps(known, indent=1).encode())
+        time.sleep(0.5)
+    if missing := tokens - known.keys():
+        print(f"  no decimals for {len(missing)} tokens. Run again to retry.")
+
+
+def describe_orders(new):
+    """Write cache/orders_meta.json: what the cached orders are. Recounted from the files each time."""
+    weeks = {}
+    for week, _, solution in settled_solutions():
+        weeks.setdefault(week, set()).update(t["id"] for t in solution["orders"])
+    files = list(CACHE.glob("v1_orders_*.json"))
+    orders = [order for file in files if (order := json.loads(file.read_text()))]
+    kinds = {order["uid"]: order["kind"] for order in orders}
+    created = sorted(order["creationDate"] for order in orders)
+
+    def count(values):
+        return dict(sorted(Counter(values).items()))
+
+    meta = {
+        "updated": datetime.now(UTC).isoformat(timespec="seconds"),
+        "new_in_last_pull": new,
+        "orders": len(orders),
+        "unknown_to_the_api": len(files) - len(orders),
+        "created_first": created[0] if created else None,
+        "created_last": created[-1] if created else None,
+        "kind": count(kinds.values()),
+        "kind_per_week_filled": {week: count(kinds[uid] for uid in uids if uid in kinds)
+                                 for week, uids in weeks.items()},
+        "class": count(order["class"] for order in orders),
+        "status": count(order["status"] for order in orders),
+        "partially_fillable": sum(order["partiallyFillable"] for order in orders),
+        "different_owners": len({order["owner"] for order in orders}),
+    }
+    save(CACHE / "orders_meta.json", json.dumps(meta, indent=1).encode())
+    print(f"{new} new orders, {len(orders)} in total -> cache/orders_meta.json")
+
+
+def fetch():
+    CACHE.mkdir(exist_ok=True)
+    download_all("auctions", [f"/v2/solver_competition/{i}" for _, _, i in drawn_ids()])
+    trades = [t for _, _, solution in settled_solutions() for t in solution["orders"]]
+    # The auction lacks the order's limits and its kind (buy or sell), so ask for each order once.
+    before = len(list(CACHE.glob("v1_orders_*.json")))
+    try:
+        download_all("orders", sorted({f"/v1/orders/{t['id']}" for t in trades}))
+    finally:                                  # also after Ctrl+C: some orders may have arrived
+        new = len(list(CACHE.glob("v1_orders_*.json"))) - before
+        if new or not (CACHE / "orders_meta.json").exists():
+            describe_orders(new)
+    fetch_decimals({t[side].lower() for t in trades for side in ("sellToken", "buyToken")})
+
+
+# --- 2. process ---------------------------------------------------------------------------------
+
+def price(prices, token):
+    """Native ETH has no price of its own in the API. WETH is worth the same."""
+    return prices.get(token) or (prices.get(WETH) if token == ETH else None)
+
+
+def one_fill(trade, order, prices, clearing):
+    """The measures that belong to one order. None if the API lacks a price or the order."""
+    if order is None:
+        return None
+    sold, bought = int(trade["sellAmount"]), int(trade["buyAmount"])
+    limit_sell, limit_buy = int(order["sellAmount"]), int(order["buyAmount"])
+    sell_token, buy_token = order["sellToken"].lower(), order["buyToken"].lower()
+
+    # A fill can cover only part of the order, so the limit is scaled down to the fill.
+    if order["kind"] == "buy":                # "I want this much, and pay AT MOST the limit"
+        surplus = Fraction(bought * limit_sell, limit_buy) - sold
+        executed, token, filled = sold, sell_token, bought / limit_buy
+    else:                                     # "I sell this much, and want AT LEAST the limit"
+        surplus = bought - Fraction(sold * limit_buy, limit_sell)
+        executed, token, filled = bought, buy_token, sold / limit_sell
+
+    token_price = price(prices, token)
+    clear_sell, clear_buy = price(clearing, sell_token), price(clearing, buy_token)
+    if not (token_price and clear_sell and clear_buy and executed and sold):
+        return None
+    # The API gives no total fee per fill. This is what was paid beyond the clearing price.
+    fee = sold - Fraction(bought * clear_buy, clear_sell)
+    return {
+        "order_uid": trade["id"], "kind": order["kind"], "token": token,
+        "token_price_raw": token_price / WEI,
+        "volume_eth": executed * token_price / WEI**2,
+        "surplus_ratio": float(surplus / executed),
+        "fee_ratio": float(fee / sold),
+        "filled_ratio": filled,
+    }
+
+
+def process():
+    rows, skipped = [], 0
+    for week, auction, solution in settled_solutions():
+        prices = {t.lower(): int(p) for t, p in auction["auction"]["prices"].items()}
+        clearing = {t.lower(): int(p) for t, p in solution["clearingPrices"].items()}
+        fills = [one_fill(t, cached(f"/v1/orders/{t['id']}"), prices, clearing) for t in solution["orders"]]
+        if None in fills:                     # without all its fills, the solution's volume is wrong
+            skipped += 1
+            continue
+        # Reward before the protocol's cap: all winning scores, minus the score without this solver.
+        reference = int(solution["referenceScore"] or 0)
+        reward = sum(int(s["score"]) for s in auction["solutions"] if s["isWinner"]) - reference
+        rows += [{
+            "week": week, "auction_id": auction["auctionId"], "block": auction["auctionStartBlock"],
+            "solver": solution["solverAddress"], **fill,
+            "score_eth": int(solution["score"]) / WEI, "reference_score_eth": reference / WEI,
+            "reward_ratio": reward / WEI / sum(f["volume_eth"] for f in fills),
+        } for fill in fills]
+
+    decimals = json.loads((CACHE / "decimals.json").read_text())
+    table = pl.DataFrame(rows, infer_schema_length=None).with_columns(
+        decimals=pl.col("token").replace_strict(decimals, default=None, return_dtype=pl.Int64))
+    table = table.with_columns(
+        token_price_eth=pl.col("token_price_raw") * 10.0 ** (pl.col("decimals") - 18)).drop("token_price_raw")
+    OUT.mkdir(exist_ok=True)
+    table.write_parquet(OUT / "fills.parquet")
+    print(table.group_by("week", maintain_order=True).agg(
+        pl.col("auction_id").n_unique().alias("auctions"), pl.len().alias("fills"),
+        pl.col("order_uid").n_unique().alias("orders")))
+    print(f"{len(table)} fills -> out/fills.parquet ({skipped} solutions skipped, a price or order is missing)")
+
+
+# --- 3. chart -----------------------------------------------------------------------------------
+
+MEASURES = {                                  # column: (name, unit)
+    "surplus_ratio": ("Surplus", "% of volume"),
+    "fee_ratio": ("Fee", "% of amount sold"),
+    "filled_ratio": ("Filled", "% of order"),
+    "reward_ratio": ("Uncapped reward", "% of volume"),
+    "volume_eth": ("Volume", "ETH"),
+    "score_eth": ("Score", "ETH"),
+    "reference_score_eth": ("Reference score", "ETH"),
+    "token_price_eth": ("Token price", "ETH per token"),
+}
+KINDS = {"sell": ("Sell order", "#257de0"), "buy": ("Buy order", "#f47230")}
+INK, MUTED, GRID = "#191919", "#666666", "#e8e8e8"
+
+
+def tick_label(power):
+    if -3 <= power <= 3:
+        return f"{10.0**power:,.{max(0, -power)}f}"
+    if 4 <= power <= 8:
+        return f"{10**(power - 3):,}k" if power < 6 else f"{10**(power - 6):,}M"
+    return f"$10^{{{power}}}$"
+
+
+def axis_scale(values):
+    """Log positions for one measure, with a separate "0" line, since zero has no logarithm."""
+    positive = values.filter(values > 0).log10()
+    low, high = math.floor(positive.min()), math.ceil(positive.max())
+    step = max(1, math.ceil((high - low) / 5))
+    powers = list(range(high, low - 1, -step))[::-1]
+    zero = low - max(1, (high - low) * 0.2) if (values <= 0).any() else None
+    positions = [math.log10(v) if v > 0 else zero for v in values]
+    ticks = ([zero] if zero is not None else []) + powers
+    labels = (["≤ 0"] if zero is not None else []) + [tick_label(p) for p in powers]
+    margin = (high - low) * 0.05
+    return positions, ticks, labels, (ticks[0] - margin if zero is not None else low - margin, high + margin), zero
+
+
+def chart():
+    table = pl.read_parquet(OUT / "fills.parquet")
+    missing = table["token_price_eth"].null_count()
+    # Shuffled, so that neither colour is always drawn on top of the other.
+    table = table.drop_nulls(list(MEASURES)).sample(fraction=1, shuffle=True, seed=65)
+    scales = {}
+    for column, (_, unit) in MEASURES.items():
+        scales[column] = axis_scale(table[column] * (100 if unit.startswith("%") else 1))
+    colours = [KINDS[kind][1] for kind in table["kind"]]
+
+    plt.rcParams.update({"font.size": 15, "xtick.labelsize": 12, "text.color": INK, "axes.labelcolor": INK,
+                         "xtick.color": MUTED, "ytick.color": MUTED, "axes.edgecolor": "#c8c8c8"})
+    columns, size = list(MEASURES), len(MEASURES) - 1
+    figure, axes = plt.subplots(size, size, figsize=(32, 28))
+    for row, column in itertools.product(range(size), range(size)):
+        axis = axes[row][column]
+        if column > row:                      # the same pair again, with its axes swapped
+            axis.axis("off")
+            continue
+        for name, which in ((columns[column], "x"), (columns[row + 1], "y")):
+            _, ticks, labels, limits, zero = scales[name]
+            title, unit = MEASURES[name]
+            axis.set(**{f"{which}ticks": ticks, f"{which}ticklabels": labels,
+                        f"{which}lim": limits, f"{which}label": f"{title} ({unit})"})
+            if zero is not None:
+                (axis.axvline if which == "x" else axis.axhline)(zero, color="#b0b0b0", lw=1, ls=":", zorder=1)
+        axis.scatter(scales[columns[column]][0], scales[columns[row + 1]][0],
+                     c=colours, s=24, alpha=0.4, linewidths=0, zorder=2)
+        axis.grid(color=GRID, lw=0.8)
+        axis.set_axisbelow(True)
+        axis.spines[["top", "right"]].set_visible(False)
+        axis.tick_params(length=0)
+
+    weeks = table.group_by("week").agg(pl.len(), pl.col("block").min()).sort("block")
+    zeros = [f"{MEASURES[c][0].lower()} {(table[c] <= 0).sum()}" for c in columns if (table[c] <= 0).any()]
+    notes = [
+        f"One dot = one fill: one order executed in one auction. {len(table):,} fills, random sample.",
+        "Fills per week: " + ", ".join(f"{week} {count}" for week, count, _ in weeks.iter_rows()) + ".",
+        "Weeks are not sampled equally: compare where dots are, not how many each week has.",
+        "All axes are logarithmic: equal distances multiply the value, they don't add to it.",
+    ]
+    if zeros:
+        notes.append(f"Dotted line = fills at zero or below ({', '.join(zeros)}).")
+    if missing:
+        notes.append(f"Not drawn: {missing} fills whose token has no known decimals.")
+    figure.tight_layout(h_pad=1.5, w_pad=1.5)
+    figure.text(0.47, 0.975, "CoW Protocol fills on Base, 25 February to 17 March 2025",
+                fontsize=30, weight="bold", va="top")
+    figure.text(0.47, 0.945, "\n".join(notes), fontsize=18, color=MUTED, va="top", linespacing=1.6)
+    handles = [plt.Line2D([], [], marker="o", ls="", ms=14, color=colour,
+                          label=f"{name} ({(table['kind'] == kind).sum():,} fills)")
+               for kind, (name, colour) in KINDS.items()]
+    figure.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.465, 0.83), fontsize=20,
+                  frameon=False, ncols=2, handletextpad=0.2)
+    figure.savefig(OUT / "scatter_matrix.png", dpi=130, facecolor="white")
+    print(f"{size * (size + 1) // 2} charts, {len(table)} fills -> out/scatter_matrix.png")
+
+
+if __name__ == "__main__":
+    steps = {"fetch": fetch, "process": process, "chart": chart}
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("step", choices=steps)
+    try:
+        steps[parser.parse_args().step]()
+    except KeyboardInterrupt:
+        raise SystemExit("\nStopped. Run the same command to carry on.")

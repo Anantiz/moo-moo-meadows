@@ -320,3 +320,49 @@ Claude Keeps yapping to me about some Exclusion list in dune-queries repo, so I'
 
 Btw CIP-65 has TERRIBLE copywritting/prose.
 Lost the plot, back to the oddities finder script. Basically I'm thinking "The Glitch/Loop-hole got discovered by people doing analytics, so Let's try to run analytics myself to highlight said orders from the archived/hisotry book"
+The current Analytics tool finds the Abusive Trades by computing the Ratios, but I imagine that before incident said ratio wasn't tracked so how would such issues be found without the ratio ?; I'll try to read the Dune query PR that added the file something like this one but not exactly that one
+
+https://github.com/cowprotocol/dune-queries/pull/150
+
+## Monday 28 Dec
+
+## 10:00
+Bruh, missed the alarm at 7am; Todays plan: Finish the small analytics/visualizer thing into something "real" aking to DSLR project charts
+Then polish the Git Repo to be Presentable in the cover letter. And sent the application. I said 28 was the Deadline
+I asked Claude to build me a Cheat-sheet/Overview of All the API/routes for which I can find data, cuz reading the doc would take 300 years
+
+## 11:00
+Ngl reading back the GitHub PRs and the comments/docs, a "Governance" framework where people write down notes/dumps and chain of thought and consideration, and AI agents making them clean, similar to what I've used for my personal projects could be REALLY damn useful. I don't even know why it isn't some standard practice that exists since the dawn of Software Engineering
+https://github.com/cowprotocol/solver-rewards/pull/504
+
+> harisang: @fhenneke A quick and somewhat sloppy way to test the code is to look at
+> 3cbe5be
+> and then look at the follow-up commits that add a corrected price at the auction_prices_corrections.sql file, so that the test passes again.
+> Not the best way to test things, but at least it shows some things
+>
+> fhenneke: At some point we need reasonable test. Leaking test code into production is quite sketchy.
+
+Come on guys :/
+
+## 16:00
+
+I'm kinda stuck resource wise now and I have to be creative.
+I can't get GBs of Orders from cow API (rate limit) and even then processing all of it might be heavy (but would work locally).
+Dune has a "Free trial" that looks scary not like a free-trial when about to pay. And I barely know what data do I want. I had in my to reproduce charts/analysis that would have highligthed CIP-65 raised issues. That means I would want to run analytics on all Auctions/Settlements/Rewards that happened over said period. Cow API doesn't allow fancy queries, and Dune, well might try it I guess ...
+
+Starting from these primitives:
+
+The order stated limit, Fees Absolute, Fees as Percentage of transaction volume, Surplus Absolute, surplus in percent, transaction volume Absolute, transaction volume relative to order limits; And also token price in ETH, if it's a buy/sell, and the score/refrence score
+
+Then for each unbounded "ratios/relative", compute a distribution and the squared deviation, or do K-cluster or shit like that (I know that from ML, idk how it transfers to Finance lol)
+
+Been working with Opus 5.6 instea dof 5.5 and It shows: Opus 5.6 is REALLY having a shit character wanting to play Dora the explorer and over-deliver and do stuff we didn't ask. Fine here but must really be cuffed in more important settings. Anthropic PLS stop tuning your models to act like Terminator, thx.
+
+Asked claude to write a python script fetching these from APIs and load it in polars. Cuz figuring out how to get the data in API would take me over an hour, and it decided to run the script on his own environment and give me the Zip result and a "trust me bro" fck u. I asked for the script, not for the whole data thing. smh.
+
+Models: Looks doesn't matter
+Bilionaires: Money doesn't matter
+People with Dune credits: Credits don't matter
+Me without credits:
+> 17:46:01 INFO      0 of 2400 already downloaded
+> 17:46:17 INFO      100/2400 downloaded, **about 6 min left**
