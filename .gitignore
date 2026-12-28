@@ -28,6 +28,10 @@
 !/browser_visualizer/src/ui/*.html
 !/browser_visualizer/src/ui/*.css
 !/browser_visualizer/test/*.ts
+!/analytics_fields/README.md
+!/analytics_fields/*.html
+!/analytics_fields/*.css
+!/analytics_fields/*.js
 !/governance/**/*.md
 !/governance/bin/*
 !/governance/allocator.example.json
