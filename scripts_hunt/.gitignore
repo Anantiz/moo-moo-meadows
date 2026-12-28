@@ -1,7 +1,9 @@
 # The repo ignores everything by default: list what git should keep.
 !/analytics.py
+!/reproduce.py
 !/README.md
 !/flake.lock
+!/results/*
 
 # Downloaded or generated, never committed.
 /cache/

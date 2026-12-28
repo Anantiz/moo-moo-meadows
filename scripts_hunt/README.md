@@ -1,9 +1,27 @@
 # Analytics on CoW Protocol fills
 
-Plain scatter plots of CoW Protocol trades on Base, from 25 February to 17 March 2025. No order is
-marked as special: if something is odd, it should show up on a chart by itself.
+Plain scatter plots of CoW Protocol trades on Base, from 25 February to 17 March 2025, then a scan for
+outliers. The charts mark no order as special: if something is odd, it should show up by itself.
 
-## Run it
+## Results
+
+In `results/`:
+
+- `scatter_buy.png` and `scatter_sell.png`: every pair of measures, for buy and for sell orders
+- `scan.md`: what the outlier scan found
+- `ids.csv`: the transaction, auction and order ID of every fill used
+
+To redo them from those IDs only:
+
+```sh
+cd scripts_hunt
+nix develop
+python reproduce.py            # results go to out/
+```
+
+It takes about 6 minutes, and downloads only the auctions and orders in the list, plus token decimals.
+
+## Run it from scratch
 
 ```sh
 cd scripts_hunt
@@ -12,6 +30,7 @@ nix develop                    # Python with polars and matplotlib
 python analytics.py fetch      # 1. download raw answers      -> cache/
 python analytics.py process    # 2. turn them into one table  -> out/fills.parquet
 python analytics.py chart      # 3. draw all the charts       -> out/scatter_buy.png, out/scatter_sell.png
+python analytics.py scan       # 4. look for outliers         -> out/alerts_*.csv
 ```
 
 Buy and sell orders have separate images, with the same axes. The colour of a dot is its week.
@@ -56,6 +75,46 @@ What it does to the charts:
   one filled once, so repeated filling only shows in the random sample.
 
 The column `extra_buy` in the table is true for the added fills. Filter on it to get the random sample back.
+
+## The scan
+
+`scan` runs four classic methods on the ratios (surplus, fee, filled, reward), on a log scale:
+
+| Method | A fill is odd when |
+|---|---|
+| z-score | it is more than 3 standard deviations from the mean |
+| MAD | same idea with medians, which a few extreme values can't move: more than 3.5 |
+| IQR | it is more than 3 box lengths outside the middle half of the fills |
+| isolation forest | it is among the 1% easiest to separate from the rest, all ratios together |
+
+It raises an alert when at least 3 of the 4 agree. Two orders are known to be glitched, the ones behind
+CIP-65. They made 12,642 of the 26,082 fills from 4 to 10 March: 48%. The methods are never told which fills
+are glitched, that is only used to choose what they learn from and to count their mistakes.
+
+`scan` runs them four times. What changes is where they learn what is normal:
+
+| Run | Learns from | Checks | What it shows |
+|---|---|---|---|
+| 1 | all fills | the same | The glitch is so common that it becomes normal: no alert |
+| 2 | all fills, but 2 random ones per glitched order | the same | It works while the glitch is rare |
+| 3 | the first week | the two later weeks | It works even when the glitch is half of all fills |
+| 4 | every fill that isn't glitched | all fills | The best case, only possible once the answer is known |
+
+Run 3 is the one to use as a real alert: it needs no knowledge of the glitch, only a past week without one.
+Run 4 is a yardstick for it.
+
+- **"Not glitched" doesn't mean innocent.** Several orders can be settled together, and they share one score
+  and one reward. A normal order settled with a glitched one can rightly look odd.
+- **Run 2 has a limit.** In our tests the alert still caught every one at 25 fills per order, about 5% of the
+  table, missed a third at 50, and missed all of them at 100.
+- **Run 3 depends on the week it learns from.** Learning from the last week instead also catches every
+  glitched fill, but flags 14 others instead of 2.
+- **One incident is not proof.** The scan was only tested on this one, and it is an extreme one.
+
+The output is Markdown. To keep it: `python analytics.py scan > out/scan.md`.
+
+Each run saves the fills flagged by at least one method: `out/alerts_all.csv`, `alerts_rebalanced.csv`,
+`alerts_learned.csv` and `alerts_perfect.csv`.
 
 ## What is in the cache
 

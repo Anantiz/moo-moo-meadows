@@ -3,8 +3,9 @@
 python analytics.py fetch      download a random sample of auctions, extra buy orders, and their orders, into cache/
 python analytics.py process    turn cache/ into one table, out/fills.parquet
 python analytics.py chart      draw every pair of measures, out/scatter_buy.png and out/scatter_sell.png
+python analytics.py scan       look for outliers with four classic methods, out/alerts_*.csv
 
-See README.md for what each column means.
+See README.md for what each column means. To redo the published results, use reproduce.py instead.
 """
 import argparse
 import itertools
@@ -25,7 +26,9 @@ import matplotlib
 
 matplotlib.use("Agg")                         # draw to files, no window needed
 import matplotlib.pyplot as plt
+import numpy as np
 import polars as pl
+from sklearn.ensemble import IsolationForest
 
 HERE = pathlib.Path(__file__).parent
 CACHE, OUT = HERE / "cache", HERE / "out"
@@ -44,11 +47,17 @@ WEEKS = [
 ]
 
 # Buy orders are rare, so extra ones are drawn on top of the sample above. Raise it and run fetch again.
-EXTRA_BUYS_PER_WEEK = 100
+EXTRA_BUYS_PER_WEEK = 20
 
 SETTLEMENT = "0x9008d19f58aabd9ed0d60971565aa8510560ab41"      # the contract every CoW trade goes through
 TRADE_EVENT = "0xa07a543ab8a018198e99ca0184c93fe9050a79400a0a723441f84de1d972cc17"
 LOG_BLOCKS = 10_000                           # blocks per eth_getLogs request
+
+# The two CIP-65 orders. Only scan uses them, to rebalance its input and to grade the result. They made
+# 48% of all fills from 4 to 10 March, and what is that common can't be an outlier. See README.md.
+GLITCHED_ORDERS = ("0x3971adfb", "0x3c8a1b22")
+GLITCHED_FILLS_KEPT = 2                       # per order, drawn at random
+ALERTS_SHOWN = 5                              # per run, the rest is in the CSV files
 
 ETH, WETH = "0x" + "e" * 40, "0x4200000000000000000000000000000000000006"
 WEI = 10**18
@@ -73,22 +82,36 @@ def save(file, data):
     os.replace(temporary, file)
 
 
+def wait(attempt, who, problem):
+    """Pause before a request: 0.5 s, then twice as long after each failure. Says so when it is a retry."""
+    seconds = 0.5 * 2**attempt
+    if attempt:
+        if isinstance(problem, urllib.error.HTTPError):
+            problem = "rate limit reached" if problem.code == 429 else f"HTTP error {problem.code}"
+        print(f"  {who}: {problem}. Waiting {seconds:.0f} s, then retry {attempt}", flush=True)
+    time.sleep(seconds)
+
+
 def download(path):
     """Save one API answer. True if it worked."""
+    problem = None
     for attempt in range(5):
-        time.sleep(0.5 * 2**attempt)          # 4 workers x 2 a second = 8, the API allows 10
+        wait(attempt, "CoW API", problem)     # 4 workers x 2 a second = 8, the API allows 10
         try:
             request = urllib.request.Request(API + path, headers={"User-Agent": "analytics-sample"})
             body = urllib.request.urlopen(request, timeout=30).read()
             json.loads(body)
         except urllib.error.HTTPError as error:
             if error.code != 404:
+                problem = error
                 continue
             body = b"null"                    # normal: many IDs have no auction behind them
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
+            problem = error
             continue
         save(cache_file(path), body)
         return True
+    print(f"  CoW API: gave up on {path}", flush=True)
     return False
 
 
@@ -149,8 +172,9 @@ def ask_node(node, calls):
     """Send calls, a list of (method, params), in one request. The results, in the same order."""
     body = json.dumps([{"jsonrpc": "2.0", "id": n, "method": method, "params": params}
                        for n, (method, params) in enumerate(calls)]).encode()
+    problem = None
     for attempt in range(6):
-        time.sleep(0.5 * 2**attempt)          # at most 2 requests a second, slower after each refusal
+        wait(attempt, node.removeprefix("https://"), problem)      # at most 2 requests a second
         try:
             request = urllib.request.Request(node, body, {
                 "Content-Type": "application/json", "User-Agent": "analytics-sample"})
@@ -160,8 +184,11 @@ def ask_node(node, calls):
             results = {a["id"]: a["result"] for a in answers}
             if all(results[n] is not None for n in range(len(calls))):
                 return [results[n] for n in range(len(calls))]
-        except (OSError, ValueError, KeyError, TypeError):
-            pass                              # refused, cut off, or an error instead of a result
+            problem = "part of the answer is missing"
+        except (KeyError, TypeError):         # an error instead of a result
+            problem = "it refused part of the request"
+        except (OSError, ValueError) as error:                     # refused, or cut off
+            problem = error
     raise SystemExit(f"{node} keeps refusing. Wait a little, then run again to carry on.")
 
 
@@ -172,7 +199,7 @@ def list_trades():
     files = {start: CACHE / f"trades_{start}_{min(start + LOG_BLOCKS - 1, last)}.json" for start in starts}
     todo = [start for start in starts if not files[start].exists()]
     print(f"lists of trades: {len(starts) - len(todo)} in cache, {len(todo)} to download", flush=True)
-    for start in todo:
+    for n, start in enumerate(todo, 1):
         logs, = ask_node(LOG_NODE, [("eth_getLogs", [{
             "address": SETTLEMENT, "topics": [TRADE_EVENT],
             "fromBlock": hex(start), "toBlock": hex(min(start + LOG_BLOCKS - 1, last))}])])
@@ -185,6 +212,8 @@ def list_trades():
             trades.append((int(log["blockNumber"], 16), tx, place[tx], "0x" + log["data"][-128:-16]))
             place[tx] += 1
         save(files[start], json.dumps(trades).encode())
+        if n % 10 == 0 or n == len(todo):
+            print(f"  {n}/{len(todo)} lists downloaded", flush=True)
     return [trade for start in starts for trade in json.loads(files[start].read_text())]
 
 
@@ -237,7 +266,7 @@ def find_buys():
                         if kinds[place] == "buy" and auction not in sampled:
                             buys.append((week, auction, uid))
                 read += len(batch)
-                if read % 500 == 0:
+                if read % 100 == 0:
                     save(file, json.dumps(settlements).encode())
                     print(f"  {week}: {len(buys)} buy orders among {read} orders", flush=True)
             chosen += buys[:EXTRA_BUYS_PER_WEEK]
@@ -269,10 +298,10 @@ def fetch_decimals(tokens):
         print(f"  no decimals for {len(missing)} tokens. Run again to retry.")
 
 
-def describe_orders(new):
+def describe_orders(new, solutions):
     """Write cache/orders_meta.json: what the cached orders are. Recounted from the files each time."""
     weeks = {}
-    for week, _, solution, _ in settled_solutions():
+    for week, _, solution, _ in solutions:
         weeks.setdefault(week, set()).update(t["id"] for t in solution["orders"])
     files = list(CACHE.glob("v1_orders_*.json"))
     orders = [order for file in files if (order := json.loads(file.read_text()))]
@@ -307,7 +336,11 @@ def fetch():
     find_buys()
     download_all("auctions of the extra buy orders",
                  sorted({f"/v2/solver_competition/{i}" for _, i, _ in extra_buys()}))
-    trades = [t for _, _, solution, _ in settled_solutions() for t in solution["orders"]]
+    fetch_orders(list(settled_solutions()))
+
+
+def fetch_orders(solutions):
+    trades = [t for _, _, solution, _ in solutions for t in solution["orders"]]
     # The auction lacks the order's limits and its kind (buy or sell), so ask for each order once.
     before = len(list(CACHE.glob("v1_orders_*.json")))
     try:
@@ -315,7 +348,7 @@ def fetch():
     finally:                                  # also after Ctrl+C: some orders may have arrived
         new = len(list(CACHE.glob("v1_orders_*.json"))) - before
         if new or not (CACHE / "orders_meta.json").exists():
-            describe_orders(new)
+            describe_orders(new, solutions)
     fetch_decimals({t[side].lower() for t in trades for side in ("sellToken", "buyToken")})
 
 
@@ -358,9 +391,9 @@ def one_fill(trade, order, prices, clearing):
     }
 
 
-def process():
+def process(solutions=None):
     rows, skipped = [], 0
-    for week, auction, solution, drawn in settled_solutions():
+    for week, auction, solution, drawn in solutions or settled_solutions():
         prices = {t.lower(): int(p) for t, p in auction["auction"]["prices"].items()}
         clearing = {t.lower(): int(p) for t, p in solution["clearingPrices"].items()}
         fills = [one_fill(t, cached(f"/v1/orders/{t['id']}"), prices, clearing) for t in solution["orders"]]
@@ -372,7 +405,7 @@ def process():
         reward = sum(int(s["score"]) for s in auction["solutions"] if s["isWinner"]) - reference
         rows += [{
             "week": week, "auction_id": auction["auctionId"], "block": auction["auctionStartBlock"],
-            "solver": solution["solverAddress"], "extra_buy": drawn is not None, **fill,
+            "transaction": solution["txHash"], "solver": solution["solverAddress"], "extra_buy": drawn is not None, **fill,
             "score_eth": int(solution["score"]) / WEI, "reference_score_eth": reference / WEI,
             "reward_ratio": reward / WEI / sum(f["volume_eth"] for f in fills),
         } for fill in fills if drawn in (None, fill["order_uid"])]
@@ -384,10 +417,11 @@ def process():
         token_price_eth=pl.col("token_price_raw") * 10.0 ** (pl.col("decimals") - 18)).drop("token_price_raw")
     OUT.mkdir(exist_ok=True)
     table.write_parquet(OUT / "fills.parquet")
+    table.select("transaction", "auction_id", "order_uid", "extra_buy").write_csv(OUT / "ids.csv")
     print(table.group_by("week", "kind", maintain_order=True).agg(
         pl.col("auction_id").n_unique().alias("auctions"), pl.len().alias("fills"),
         pl.col("order_uid").n_unique().alias("orders")))
-    print(f"{len(table)} fills -> out/fills.parquet ({skipped} solutions skipped, a price or order is missing)")
+    print(f"{len(table)} fills -> out/fills.parquet, out/ids.csv ({skipped} solutions skipped, a price or order is missing)")
 
 
 # --- 3. chart -----------------------------------------------------------------------------------
@@ -498,8 +532,96 @@ def draw_matrix(kind, table, scales, missing):
     print(f"{size * (size + 1) // 2} charts, {len(table)} {kind} fills -> out/scatter_{kind}.png")
 
 
+# --- 4. scan ------------------------------------------------------------------------------------
+
+RATIOS = ["surplus_ratio", "fee_ratio", "filled_ratio", "reward_ratio"]     # comparable between any two orders
+
+
+def outliers(table, normal):
+    """For each method, one True or False per fill of table. What is usual is learned from normal only.
+
+    The methods never see which orders are glitched. Ratios cover many powers of ten, so all of this
+    is done on their log10.
+    """
+    def log_ratios(fills):
+        values = fills.select(RATIOS).to_numpy()
+        return np.log10(np.where(values > 0, values, np.nan))    # zero has no log: that ratio is not tested
+
+    past, logs = log_ratios(normal), log_ratios(table)
+    centre, spread = np.nanmean(past, axis=0), np.nanstd(past, axis=0)
+    median = np.nanmedian(past, axis=0)
+    mad = 1.4826 * np.nanmedian(np.abs(past - median), axis=0)   # 1.4826 puts it on the scale of spread
+    low, high = np.nanpercentile(past, [25, 75], axis=0)
+    box = high - low
+    # Most orders are filled at 100%, so the usual distance of "filled" is 0: MAD and IQR can't judge it.
+    mad, box = np.where(mad > 1e-9, mad, np.inf), np.where(box > 1e-9, box, np.inf)
+
+    # The forest looks at the four ratios together. It has no threshold of its own: take what is odder
+    # than 99% of the normal fills.
+    empty = np.nanmin(past, axis=0) - 1
+    past, filled = np.where(np.isnan(past), empty, past), np.where(np.isnan(logs), empty, logs)
+    forest = IsolationForest(n_estimators=300, random_state=65).fit(past)
+    limit = np.quantile(-forest.score_samples(past), 0.99)
+    return {
+        "z-score": (np.abs(logs - centre) > 3 * spread).any(axis=1),
+        "MAD": (np.abs(logs - median) > 3.5 * mad).any(axis=1),
+        "IQR": ((logs < low - 3 * box) | (logs > high + 3 * box)).any(axis=1),
+        "isolation forest": -forest.score_samples(filled) > limit,
+    }
+
+
+def markdown_table(header, rows):
+    """Print a Markdown table, padded so that it also reads well in a terminal."""
+    rows = [[str(cell) for cell in row] for row in rows]
+    widths = [max(len(row[n]) for row in [header, *rows]) for n in range(len(header))]
+    for row in [header, ["-" * width for width in widths], *rows]:
+        print("| " + " | ".join(cell.ljust(width) for cell, width in zip(row, widths)) + " |")
+
+
+def report(title, table, normal, file):
+    """Print how each method did, then the first alerts, as Markdown. Save every flagged fill."""
+    truth, methods = table["glitched"].to_numpy(), outliers(table, normal)
+    votes = np.sum(list(methods.values()), axis=0)
+    print(f"\n## {title}\n\n{len(table)} fills, {truth.sum()} of them glitched.\n")
+    markdown_table(["Method", "Glitched fills caught", "Others flagged"], [
+        [method, f"{(flagged & truth).sum()} of {truth.sum()}", (flagged & ~truth).sum()]
+        for method, flagged in [*methods.items(), ("**at least 3 methods**", votes >= 3)]])
+
+    flagged = table.with_columns(pl.Series(name, values) for name, values in methods.items()).with_columns(
+        votes=pl.Series(votes)).filter(pl.col("votes") > 0).sort("votes", "reward_ratio", descending=True)
+    flagged.write_csv(OUT / file)
+    alerts = flagged.filter(pl.col("votes") >= 3)
+    if len(alerts):
+        print(f"\n**ALERT**, at least 3 of 4 methods agree ({len(alerts)} fills):\n")
+        markdown_table(["Votes", "Kind", "Auction", "Order", "Surplus", "Reward (of volume)"], [
+            [f"{fill['votes']}/4", fill["kind"], fill["auction_id"], f"`{fill['order_uid'][:10]}`",
+             f"{fill['surplus_ratio']:,.2%}", f"{fill['reward_ratio']:,.2%}"]
+            for fill in alerts.head(ALERTS_SHOWN).iter_rows(named=True)])
+    if len(alerts) > ALERTS_SHOWN:
+        print(f"\n... and {len(alerts) - ALERTS_SHOWN} more.")
+    print(f"\nAll {len(flagged)} fills flagged by at least one method: `out/{file}`")
+
+
+def scan():
+    table = pl.read_parquet(OUT / "fills.parquet").with_columns(
+        glitched=pl.any_horizontal(pl.col("order_uid").str.starts_with(order) for order in GLITCHED_ORDERS))
+    glitched = table.filter("glitched").sample(fraction=1, shuffle=True, seed=65)
+    kept = glitched.group_by("order_uid", maintain_order=True).head(GLITCHED_FILLS_KEPT)
+    safe = table.filter(~pl.col("glitched"))
+    balanced = pl.concat([safe, kept.select(table.columns)])
+    first_week = WEEKS[0][0]
+    past, later = table.filter(pl.col("week") == first_week), table.filter(pl.col("week") != first_week)
+
+    print("# Outlier scan")
+    report("1. Learn from all fills, check the same fills", table, table, "alerts_all.csv")
+    report("2. Same, but rebalanced", balanced, balanced, "alerts_rebalanced.csv")
+    report(f"3. Learn from {first_week} only ({len(past)} fills), check all later fills", later, past,
+           "alerts_learned.csv")
+    report(f"4. Perfect model: learn from all {len(safe)} safe fills, check everything", table, safe, "alerts_perfect.csv")
+
+
 if __name__ == "__main__":
-    steps = {"fetch": fetch, "process": process, "chart": chart}
+    steps = {"fetch": fetch, "process": process, "chart": chart, "scan": scan}
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("step", choices=steps)
     try:

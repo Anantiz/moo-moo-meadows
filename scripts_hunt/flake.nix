@@ -17,6 +17,7 @@
               pandas            # tables
               polars            # tables, for the local analytics
               matplotlib        # charts
+              scikit-learn      # isolation forest, for the outlier scan
               duckdb            # SQL on local CSV and JSON files
               hexbytes          # needed by circuit-breaker-validator
               eth-typing        # needed by circuit-breaker-validator
