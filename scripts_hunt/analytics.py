@@ -2,7 +2,7 @@
 
 python analytics.py fetch      download a random sample of auctions, extra buy orders, and their orders, into cache/
 python analytics.py process    turn cache/ into one table, out/fills.parquet
-python analytics.py chart      draw every pair of measures in one image, out/scatter_matrix.png
+python analytics.py chart      draw every pair of measures, out/scatter_buy.png and out/scatter_sell.png
 
 See README.md for what each column means.
 """
@@ -384,7 +384,7 @@ def process():
         token_price_eth=pl.col("token_price_raw") * 10.0 ** (pl.col("decimals") - 18)).drop("token_price_raw")
     OUT.mkdir(exist_ok=True)
     table.write_parquet(OUT / "fills.parquet")
-    print(table.group_by("week", maintain_order=True).agg(
+    print(table.group_by("week", "kind", maintain_order=True).agg(
         pl.col("auction_id").n_unique().alias("auctions"), pl.len().alias("fills"),
         pl.col("order_uid").n_unique().alias("orders")))
     print(f"{len(table)} fills -> out/fills.parquet ({skipped} solutions skipped, a price or order is missing)")
@@ -402,7 +402,7 @@ MEASURES = {                                  # column: (name, unit)
     "reference_score_eth": ("Reference score", "ETH"),
     "token_price_eth": ("Token price", "ETH per token"),
 }
-KINDS = {"sell": ("Sell order", "#257de0"), "buy": ("Buy order", "#f47230")}
+WEEK_COLOURS = ["#257de0", "#f47230", "#1f9d6b"]             # one per week, in the order of WEEKS
 INK, MUTED, GRID = "#191919", "#666666", "#e8e8e8"
 
 
@@ -430,13 +430,20 @@ def axis_scale(values):
 
 def chart():
     table = pl.read_parquet(OUT / "fills.parquet")
-    missing = table["token_price_eth"].null_count()
+    missing = table.filter(pl.col("token_price_eth").is_null())["kind"]
     # Shuffled, so that neither colour is always drawn on top of the other.
     table = table.drop_nulls(list(MEASURES)).sample(fraction=1, shuffle=True, seed=65)
     scales = {}
     for column, (_, unit) in MEASURES.items():
-        scales[column] = axis_scale(table[column] * (100 if unit.startswith("%") else 1))
-    colours = [KINDS[kind][1] for kind in table["kind"]]
+        positions, *scales[column] = axis_scale(table[column] * (100 if unit.startswith("%") else 1))
+        table = table.with_columns(pl.Series(f"{column}_position", positions, dtype=pl.Float64))
+    for kind in ("buy", "sell"):              # same axes on both images, so that they can be compared
+        draw_matrix(kind, table.filter(pl.col("kind") == kind), scales, (missing == kind).sum())
+
+
+def draw_matrix(kind, table, scales, missing):
+    week_colours = {week: colour for (week, *_), colour in zip(WEEKS, WEEK_COLOURS)}
+    colours = [week_colours[week] for week in table["week"]]
 
     plt.rcParams.update({"font.size": 15, "xtick.labelsize": 12, "text.color": INK, "axes.labelcolor": INK,
                          "xtick.color": MUTED, "ytick.color": MUTED, "axes.edgecolor": "#c8c8c8"})
@@ -448,13 +455,13 @@ def chart():
             axis.axis("off")
             continue
         for name, which in ((columns[column], "x"), (columns[row + 1], "y")):
-            _, ticks, labels, limits, zero = scales[name]
+            ticks, labels, limits, zero = scales[name]
             title, unit = MEASURES[name]
             axis.set(**{f"{which}ticks": ticks, f"{which}ticklabels": labels,
                         f"{which}lim": limits, f"{which}label": f"{title} ({unit})"})
             if zero is not None:
                 (axis.axvline if which == "x" else axis.axhline)(zero, color="#b0b0b0", lw=1, ls=":", zorder=1)
-        axis.scatter(scales[columns[column]][0], scales[columns[row + 1]][0],
+        axis.scatter(table[f"{columns[column]}_position"], table[f"{columns[row + 1]}_position"],
                      c=colours, s=24, alpha=0.4, linewidths=0, zorder=2)
         axis.grid(color=GRID, lw=0.8)
         axis.set_axisbelow(True)
@@ -462,14 +469,15 @@ def chart():
         axis.tick_params(length=0)
 
     extra = table["extra_buy"].sum()
-    weeks = table.group_by("week").agg(pl.len(), pl.col("block").min()).sort("block")
     zeros = [f"{MEASURES[c][0].lower()} {(table[c] <= 0).sum()}" for c in columns if (table[c] <= 0).any()]
-    notes = [
-        f"One dot = one fill: one order executed in one auction. {len(table):,} fills: "
-        + f"{len(table) - extra:,} from random auctions, {extra:,} buy orders added on purpose.",
-        "So neither the share of orange nor the size of each week is real: compare where dots are, not how many.",
-        "An added dot is one random fill of one order: there, orders filled many times count only once.",
-        "Fills per week: " + ", ".join(f"{week} {count}" for week, count, _ in weeks.iter_rows()) + ".",
+    notes = [f"One dot = one fill: one order executed in one auction. {len(table):,} {kind} fills."]
+    if extra:
+        notes += [
+            f"{len(table) - extra:,} come from random auctions, where one order can have many dots.",
+            f"{extra:,} were added, each from a different order, even if that order was filled many times.",
+        ]
+    notes += [
+        "Weeks are not sampled equally: compare where dots are, not how many each week has.",
         "All axes are logarithmic: equal distances multiply the value, they don't add to it.",
     ]
     if zeros:
@@ -477,16 +485,17 @@ def chart():
     if missing:
         notes.append(f"Not drawn: {missing} fills whose token has no known decimals.")
     figure.tight_layout(h_pad=1.5, w_pad=1.5)
-    figure.text(0.47, 0.975, "CoW Protocol fills on Base, 25 February to 17 March 2025",
+    figure.text(0.47, 0.975, f"CoW Protocol {kind} orders on Base, 25 February to 17 March 2025",
                 fontsize=30, weight="bold", va="top")
     figure.text(0.47, 0.945, "\n".join(notes), fontsize=18, color=MUTED, va="top", linespacing=1.6)
     handles = [plt.Line2D([], [], marker="o", ls="", ms=14, color=colour,
-                          label=f"{name} ({(table['kind'] == kind).sum():,} fills)")
-               for kind, (name, colour) in KINDS.items()]
+                          label=f"{week} ({(table['week'] == week).sum():,} fills)")
+               for week, colour in week_colours.items()]
     figure.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.465, 0.83), fontsize=20,
-                  frameon=False, ncols=2, handletextpad=0.2)
-    figure.savefig(OUT / "scatter_matrix.png", dpi=130, facecolor="white")
-    print(f"{size * (size + 1) // 2} charts, {len(table)} fills -> out/scatter_matrix.png")
+                  frameon=False, ncols=3, handletextpad=0.2)
+    figure.savefig(OUT / f"scatter_{kind}.png", dpi=130, facecolor="white")
+    plt.close(figure)
+    print(f"{size * (size + 1) // 2} charts, {len(table)} {kind} fills -> out/scatter_{kind}.png")
 
 
 if __name__ == "__main__":
