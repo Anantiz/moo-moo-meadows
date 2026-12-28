@@ -366,3 +366,11 @@ People with Dune credits: Credits don't matter
 Me without credits:
 > 17:46:01 INFO      0 of 2400 already downloaded
 > 17:46:17 INFO      100/2400 downloaded, **about 6 min left**
+
+### 19:00
+
+For real the cloud agent context so shit and his attitude, now I'm using a local agent and made them distrust each others, screw you cloud claude
+
+## 21:00
+
+I hacked together data from the CoW API. The two glitchy orders turn out to be almost half of all trades that week, so they become part of the baseline and outlier detection no longer sees them. I can't get a full year of data, so I artificially keep only a few of their transactions to demonstrate the rest of the procedure.
