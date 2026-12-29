@@ -72,8 +72,6 @@ I will keep working on this project over the coming week, and hopefully submit a
 | [`my_notes/`](my_notes/brainlogs.md) | my raw notes, day by day | |
 | `governance/` | what was decided and why, written as the work went; Overkill for this repo but a work-horse paradigm for larger scale | |
 
-I worked with Claude, which wrote most of the code. The questions, the direction and the notes are mine.
-
 ## The case study: CIP-65
 
 [CIP-65](https://forum.cow.fi/t/cip-65-updating-score-definition-for-buy-orders/2930) changed how buy orders are

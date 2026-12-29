@@ -374,3 +374,6 @@ For real the cloud agent context so shit and his attitude, now I'm using a local
 ## 21:00
 
 I hacked together data from the CoW API. The two glitchy orders turn out to be almost half of all trades that week, so they become part of the baseline and outlier detection no longer sees them. I can't get a full year of data, so I artificially keep only a few of their transactions to demonstrate the rest of the procedure.
+
+## 2:10
+Bro is over-engineering his cover letter lol
