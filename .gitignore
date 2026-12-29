@@ -14,6 +14,7 @@
 !*/flake.nix
 !/.gitmodules
 !/README.md
+!/maxresdefault.jpg
 !/browser_visualizer/.npmrc
 !/browser_visualizer/.envrc
 !/browser_visualizer/README.md

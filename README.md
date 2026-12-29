@@ -1,5 +1,7 @@
 # moo-moo-meadows
 
+![Cows grazing in Moo Moo Meadows, the Mario Kart Wii track](maxresdefault.jpg)
+
 Hello people.
 
 The job listing seemed fire, so I felt like giving it a real shot instead of spamming a generic application.
